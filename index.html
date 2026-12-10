@@ -16,30 +16,40 @@
   --green:#3dff73; --green2:#18c94e; --green-dark:#0a5c26;
   --lime:#c6ff4d; --red:#ff4757; --amber:#ffb020; --cyan:#5ee7ff; --line:#1e4d2c;
   --pixel:"Press Start 2P",monospace; --body:"Chakra Petch",system-ui,sans-serif;
+  --tabbar-h:62px;
 }
 *{box-sizing:border-box}
-html{scroll-behavior:smooth}
+html{scroll-behavior:smooth;overflow-x:clip;max-width:100%}
 body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--body);
-  padding-bottom:max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px));
+  overflow-x:clip;max-width:100%;
+  padding-bottom:calc(var(--tabbar-h) + env(safe-area-inset-bottom,0px));
   background-image:radial-gradient(900px 500px at 80% -10%,rgba(61,255,115,.14),transparent 60%),
                    radial-gradient(700px 420px at 0% 30%,rgba(198,255,77,.07),transparent 60%);}
 a{color:var(--green)}
-.wrap{max-width:1120px;margin:0 auto;padding:0 20px}
+.wrap{max-width:1120px;margin:0 auto;padding:0 20px;min-width:0}
 .pixel{font-family:var(--pixel)}
 /* ---------- hero ---------- */
 .hero{padding:56px 0 34px;text-align:center;position:relative}
-.badge{display:inline-flex;align-items:center;gap:10px;border:2px solid var(--line);background:var(--panel);
-  padding:10px 14px;font-family:var(--pixel);font-size:11px;letter-spacing:1px;color:var(--green);
+.badge{display:inline-flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:10px;border:2px solid var(--line);background:var(--panel);
+  padding:10px 14px;max-width:100%;font-family:var(--pixel);font-size:11px;letter-spacing:1px;color:var(--green);
   box-shadow:4px 4px 0 #000}
 .badge .dot{width:9px;height:9px;background:var(--green);box-shadow:0 0 10px var(--green);animation:blink 1.2s steps(2) infinite}
 @keyframes blink{50%{opacity:.25}}
-h1{font-family:var(--pixel);font-size:clamp(30px,7vw,62px);line-height:1.25;margin:30px 0 8px;
-  text-shadow:4px 4px 0 var(--green-dark),8px 8px 0 #000}
+h1{font-family:var(--pixel);font-size:clamp(26px,7vw,62px);line-height:1.25;margin:22px 0 8px;
+  text-shadow:4px 4px 0 var(--green-dark),8px 8px 0 #000;overflow-wrap:anywhere}
 h1 .flop{color:var(--green)}
-.tagline{font-family:var(--pixel);font-size:clamp(11px,2.6vw,16px);line-height:1.9;color:var(--lime);margin:14px 0 0}
+.tagline{font-family:var(--pixel);font-size:clamp(9px,2.8vw,16px);line-height:1.9;color:var(--lime);margin:14px 0 0;overflow-wrap:anywhere}
 .lede{max-width:640px;margin:20px auto 0;font-size:18px;line-height:1.6;color:var(--muted)}
 .lede strong{color:var(--ink)}
-.hero-cta{display:flex;gap:16px;justify-content:center;flex-wrap:wrap;margin-top:32px}
+.hero-cta{display:flex;gap:16px;justify-content:center;flex-wrap:wrap;margin-top:22px}
+.hero-cta .btn{width:min(100%,280px)}
+.hero-connect{margin:14px 0 0;color:var(--dim);font-size:15px;line-height:1.45}
+.hero-connect .linkbtn{color:var(--green);font-weight:700}
+.hero-connect-sub{display:block;margin-top:2px}
+.landing-more{margin-top:22px}
+.landing-more > summary{font-size:16px}
+.landing-more-body{padding:4px 4px 8px}
+.landing-more-body h2{margin-top:8px}
 .btn{font-family:var(--pixel);font-size:13px;line-height:1.5;cursor:pointer;border:3px solid #000;
   padding:16px 22px;min-height:56px;text-decoration:none;display:inline-flex;flex-direction:column;
   align-items:center;justify-content:center;gap:5px;color:#04140a;background:var(--green);
@@ -70,7 +80,7 @@ h2 .g{color:var(--green)}
 .hud output.green{color:var(--green)} .hud output.amber{color:var(--amber)}
 #lives{color:var(--red);letter-spacing:3px}
 .slice-progress{border-bottom:3px solid var(--line);background:#08170d;padding:14px 18px 12px}
-.slice-progress-head{display:flex;align-items:baseline;justify-content:space-between;gap:14px}
+.slice-progress-head{display:flex;align-items:baseline;justify-content:space-between;gap:8px;flex-wrap:wrap;min-width:0}
 .slice-progress-head span{font-family:var(--pixel);font-size:10px;letter-spacing:1px;color:var(--dim)}
 .slice-progress-head output{font-family:var(--pixel);font-size:clamp(16px,4vw,22px);color:var(--green);
   text-shadow:2px 2px 0 #000;white-space:nowrap}
@@ -131,9 +141,9 @@ canvas#game{position:absolute;inset:0;display:block;width:100%;height:100%;touch
   align-items:center;justify-content:center;font-family:var(--pixel);font-size:12px;color:var(--green)}
 .claim-live.landed .claim-live-title{color:var(--green)}
 .claim-live.landed .claim-live-fill{background:repeating-linear-gradient(90deg,var(--green) 0 12px,var(--lime) 12px 16px,var(--green2) 16px 28px)}
-.saved-claim-banner,.saved-farm-banner{display:block;max-width:900px;margin:22px auto 0;border:2px solid var(--amber);
+.saved-claim-banner,.saved-farm-banner{display:block;max-width:min(900px,100%);margin:22px auto 0;border:2px solid var(--amber);
   background:#1a1405;color:var(--ink);padding:14px 16px;box-shadow:4px 4px 0 #000;
-  text-decoration:none;line-height:1.55;font-size:15px;text-align:left}
+  text-decoration:none;line-height:1.55;font-size:15px;text-align:left;overflow-wrap:anywhere}
 .saved-claim-banner[hidden],.saved-farm-banner[hidden]{display:none}
 .saved-claim-banner b,.saved-farm-banner b{font-family:var(--pixel);font-size:10px;letter-spacing:1px;color:var(--amber);
   display:block;margin-bottom:7px;line-height:1.6}
@@ -179,9 +189,15 @@ canvas#game{position:absolute;inset:0;display:block;width:100%;height:100%;touch
 .linkbtn:hover{color:var(--green)}
 /* ---------- game page (separate view) ---------- */
 [hidden]{display:none!important}
-.game-page{min-height:max(100dvh,640px);max-width:1120px;margin:0 auto;width:100%;
+.game-page{min-height:calc(100dvh - var(--tabbar-h) - env(safe-area-inset-bottom,0px));
+  max-width:1120px;margin:0 auto;width:100%;min-width:0;
   display:flex;flex-direction:column;padding:18px 20px 20px}
-.game-topbar{flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:16px}
+.history-page{max-width:1120px;margin:0 auto;width:100%;min-width:0;
+  padding:16px 16px 24px;
+  min-height:calc(100dvh - var(--tabbar-h) - env(safe-area-inset-bottom,0px))}
+.history-page .history-panel{margin-top:0}
+.game-topbar{flex:0 0 auto;display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:16px;min-width:0}
+.game-topbar .game-title{min-width:0}
 .back-btn{font-family:var(--pixel);font-size:11px;color:var(--green);text-decoration:none;
   border:2px solid var(--line);background:var(--panel);padding:12px 14px;min-height:44px;
   display:inline-flex;align-items:center;box-shadow:4px 4px 0 #000}
@@ -199,7 +215,7 @@ canvas#game{position:absolute;inset:0;display:block;width:100%;height:100%;touch
    TRIGGER FARM TX). The claim / practice / farm buttons, the explainer
    note, the status line and the history panel are hidden until the round
    ends or the batch completes — nothing squeezes the stage. */
-.game-page.playing{height:calc(100dvh - max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));
+.game-page.playing{height:calc(100dvh - var(--tabbar-h) - env(safe-area-inset-bottom,0px));
   min-height:0;max-width:none;padding:6px 8px;overflow:hidden}
 .game-page.playing .game-topbar{margin-bottom:6px;gap:8px}
 .game-page.playing .back-btn,.game-page.playing .wallet-chip,
@@ -294,8 +310,18 @@ summary::-webkit-details-marker{display:none}
 summary::after{content:"+";float:right;font-family:var(--pixel);color:var(--green)}
 details[open ] summary::after{content:"–"}
 details p{margin:0;padding:0 20px 20px;color:var(--muted);line-height:1.65}
-footer{padding:36px 0 48px;text-align:center;color:var(--dim);font-size:14px;line-height:1.7}
+footer{padding:28px 16px 20px;text-align:center;color:var(--dim);font-size:14px;line-height:1.7}
 footer .pixel{color:var(--green);font-size:11px}
+.tabbar{position:fixed;left:0;right:0;bottom:0;z-index:40;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));
+  height:calc(var(--tabbar-h) + env(safe-area-inset-bottom,0px));
+  padding-bottom:env(safe-area-inset-bottom,0px);
+  background:#08170d;border-top:3px solid var(--line);box-shadow:0 -4px 0 #000}
+.tabbar a{display:flex;align-items:center;justify-content:center;min-height:48px;min-width:0;
+  padding:8px 4px;text-decoration:none;font-family:var(--pixel);font-size:9px;letter-spacing:.5px;
+  color:var(--muted);border-right:2px solid var(--line)}
+.tabbar a:last-child{border-right:0}
+.tabbar a[aria-current="page"]{color:#04140a;background:var(--green)}
+.tabbar a:focus-visible{outline:3px solid var(--lime);outline-offset:-3px}
 
 /* ---------- wallet ---------- */
 .wallet-chip{font-family:var(--pixel);font-size:10px;color:var(--green);cursor:pointer;
@@ -389,19 +415,36 @@ footer .pixel{color:var(--green);font-size:11px}
   .lede{font-size:16.5px}
   .loop-strip{grid-template-columns:1fr 1fr}
   .steps{grid-template-columns:1fr}
-  .hud{grid-template-columns:repeat(6,1fr)}
   .hud div{padding:10px 2px}
   .controls .btn{flex:1 1 100%}
   .mode-toggle{width:100%} .mode-toggle button{flex:1}
-  .stage{min-height:260px}
-  .game-page{padding:12px 14px 14px;min-height:100dvh}
+  .stage{min-height:156px}
+  .overlay .row{display:none}
+  .slice-note{font-size:13px;margin-top:6px}
+  .game-page{padding:12px 14px 14px;min-height:calc(100dvh - var(--tabbar-h) - env(safe-area-inset-bottom,0px))}
+  .history-page{padding:12px 12px 20px}
   .game-mode-label{display:none}
-  .controls{display:grid;grid-template-columns:1fr 1fr;padding:12px;gap:10px}
-  .controls #btn-claim{grid-column:1/-1}
+  .hud{grid-template-columns:repeat(3,minmax(0,1fr))}
+  .hud div{min-width:0}
+  .hud div:nth-child(3){border-right:0}
+  .hud div:nth-child(-n+3){border-bottom:2px solid var(--line)}
+  .history-meta{grid-template-columns:1fr}
+  .slice-progress{padding:12px}
+  .slice-trigger{font-size:11px;padding:12px 10px}
+  .slice-trigger small{display:none}
+  .badge{font-size:9px;letter-spacing:0;padding:8px 10px}
+  .hero{padding-top:22px;padding-bottom:8px}
+  .controls{display:grid;grid-template-columns:minmax(0,1fr);padding:12px;gap:10px;min-width:0;max-width:100%}
+  .controls #btn-claim,.mode-toggle,.controls #btn-farm{grid-column:1/-1}
+  .controls .btn,.mode-toggle,.mode-toggle button{min-width:0;max-width:100%}
   .controls .btn{flex:none;padding:12px 8px}
-  .mode-toggle{width:auto}
+  .controls #btn-farm small{display:none}
+  .btn small{overflow-wrap:anywhere}
+  .mode-toggle{width:100%}
+  .mode-toggle button{padding:0 10px;font-size:10px}
+  .game-shell{max-width:100%;min-width:0}
   .statusbar{padding:12px;font-size:13px}
-  .overlay{padding:16px;overflow-y:auto}
+  .overlay{padding:10px 12px;overflow-y:auto}
   .overlay h3{font-size:18px;margin-bottom:8px}
   .overlay p{font-size:14px;line-height:1.45;margin-bottom:16px}
   .overlay .row{gap:10px}
@@ -426,29 +469,24 @@ footer .pixel{color:var(--green);font-size:11px}
   <span class="badge"><span class="dot"></span>FRUITFLOP · LIVE TESTNET</span>
   <h1>FRUIT<span class="flop">FLOP</span></h1>
   <p class="tagline">SLICE FRUIT. FARM INFERENCE.</p>
-  <p class="lede">The game where slicing fruit farms inference: claim test FLOP from the faucet on your
-    own phone, then <strong>slice a batch of 100 or more fruits for one inference session</strong> — <span data-escrow-amount>3.5</span> FLOP escrowed only when you trigger the batch's one transaction, 1 voucher out.
-    Dodge the bombs: those are the failed miners. Connect your wallet below — the file and password stay on your phone — then claim and farm for real.</p>
+  <p class="lede">Claim test FLOP on your phone, slice a batch, then trigger one farm transaction.
+    Testnet only. No airdrop promised. Your wallet file and password stay on this phone.</p>
   <div class="hero-cta">
-    <button class="btn ghost" id="btn-connect-hero" type="button"><span id="connect-hero-label">CONNECT WALLET</span><small id="connect-hero-sub">wallet.json + password · on-device</small></button>
-    <a class="btn" href="#/play/farm">FARM ▶<small>100+ slice batch = 1 farm tx · <span data-escrow-amount>3.5</span> FLOP</small></a>
-    <a class="btn amber" href="#/play/practice">PRACTICE<small>free slicing, no FLOP</small></a>
-    <a class="btn ghost" href="#how">HOW IT WORKS<small>the daily loop</small></a>
+    <a class="btn" id="landing-play" href="#/play/farm">PLAY ▶<small>farm or practice</small></a>
   </div>
+  <p class="hero-connect">
+    <button class="linkbtn" id="btn-connect-hero" type="button"><span id="connect-hero-label">Connect wallet</span></button>
+    <span class="hero-connect-sub" id="connect-hero-sub">wallet.json stays on this phone</span>
+  </p>
   <a class="saved-claim-banner" id="saved-claim-banner" href="#/play/farm" hidden></a>
   <a class="saved-farm-banner" id="saved-farm-banner" href="#/play/farm" hidden></a>
-  <div class="loop-strip" aria-label="The loop in numbers">
-    <div><b>100+ FRUIT</b><span>one batch = 1 farm transaction, even at 500 slices</span></div>
-    <div><b><span data-escrow-amount>3.5</span> FLOP</b><span>escrowed only when you trigger the batch</span></div>
-    <div><b>1 VOUCHER</b><span>earned per settled session</span></div>
-    <div><b>24 HRS</b><span>between faucet claims</span></div>
-  </div>
 </header>
 
 <main class="wrap">
-
-  <!-- ================= HOW ================= -->
-  <section id="how" aria-label="How FruitFLOP works">
+  <details class="landing-more" id="how">
+    <summary>How it works and the terms</summary>
+    <div class="landing-more-body">
+  <section aria-label="How FruitFLOP works">
     <h2>THE DAILY <span class="g">LOOP</span></h2>
     <p class="sub">No terminal, no scripts. If you can slice fruit, you can farm inference.</p>
     <div class="steps">
@@ -583,7 +621,7 @@ footer .pixel{color:var(--green);font-size:11px}
         doesn't reply after escrow, you do not have to watch it: the stuck channel is
         saved on this phone and its deadline is checked server-side when you come
         back, showing pending until the deadline and refundable now after it. Then
-        tap <strong>Reclaim escrow</strong> in your wallet or on the Farm page —
+        tap <strong>Reclaim escrow</strong> in your wallet or on the Play tab —
         FruitFLOP's reclaim relay checks this phone's tracked pending channels on
         Flop testnet, so the check doesn't depend on this phone holding a chain
         connection open. Only your public address and those public channel ids go
@@ -595,21 +633,18 @@ footer .pixel{color:var(--green);font-size:11px}
         deadline passes without it settling or being refunded.</p>
     </details>
   </section>
+    </div>
+  </details>
 </main>
 
 <footer>
   <span class="pixel">FRUITFLOP</span><br>
   Slice fruit. Farm inference. Come back tomorrow.
-  <div class="footer-cta">
-    <a class="btn" href="#/play/farm">FARM ▶</a>
-    <a class="btn amber" href="#/play/practice">PRACTICE</a>
-  </div>
 </footer>
 </div>
 
 <div id="game-view" class="game-page" hidden>
   <div class="game-topbar">
-    <a class="back-btn" href="#/">← BACK</a>
     <span class="game-title" id="game-heading" tabindex="-1">FRUIT<span>FLOP</span></span>
     <span class="game-mode-label" id="game-mode-label">FARM MODE</span>
     <button class="wallet-chip" id="btn-connect-game" type="button">CONNECT WALLET</button>
@@ -695,15 +730,16 @@ footer .pixel{color:var(--green);font-size:11px}
       <button class="btn ghost" id="saved-farm-check" type="button">CHECK STATUS<small>checked server-side on Vercel</small></button>
     </div>
   </section>
+</div>
+
+<div id="history-view" class="history-page" hidden>
   <section class="history-panel" id="history-panel" aria-label="Farm session history">
     <div class="history-head">
       <div>
         <h2>SESSION <span class="g">HISTORY</span></h2>
-        <p class="history-sub">Pending, settled, failed, stuck and refunded farm
-          transactions — one per batch of 100+ slices — on this phone, newest
-          first. A transaction is pending while it is still within its on-chain
-          deadline; it is only stuck once that deadline has passed without
-          settling.</p>
+        <p class="history-sub">Farm transactions saved on this phone, newest first.
+          Pending while the on-chain deadline is still open. Stuck only after
+          that deadline passes without settling.</p>
       </div>
       <button class="linkbtn history-clear" id="history-clear" type="button" hidden>Clear history</button>
     </div>
@@ -713,24 +749,13 @@ footer .pixel{color:var(--green);font-size:11px}
       deadline, or is refunded.</p>
     <ol class="history-list" id="history-list"></ol>
   </section>
-  <p class="real-note">Real testnet FLOP moves here: the faucet claim is signed by your wallet and sent
-    from this phone's IP, and triggering a batch of 100+ slices escrows the picked miner's minimum (currently <span data-escrow-amount>3.5</span> FLOP) for one session that settles on-chain. Slicing itself spends nothing, one batch is one transaction however far past 100 you slice, and it must settle before the next batch starts.
-    Signed miner calls go through FruitFLOP's relay (miners can't answer browsers
-    directly); your key and password never leave this phone. A miner that doesn't
-    answer via the relay is refused before escrow. Locked escrow can be refunded
-    with Reclaim escrow above — the reclaim relay checks this phone's tracked
-    pending channels on-chain (only your public address and those public channel
-    ids are sent to it) and the refund for each one past its deadline is signed
-    here in your browser.
-    A faucet claim retries in this tab the way the CLI claim loop does, and
-    resumes when you tap Claim Faucet again. A triggered
-    farm batch does not need this tab open either: once its channel is open the
-    session is saved on this phone and checked server-side when you come back —
-    pending, settled, stuck, or refunded, with balance and Session History
-    re-read live. If it got stuck, the check shows when it becomes refundable;
-    the refund is then signed here in your browser with one tap on Reclaim
-    escrow, never submitted by the server.</p>
 </div>
+
+<nav class="tabbar" aria-label="FruitFLOP sections">
+  <a href="#/" id="tab-home">HOME</a>
+  <a href="#/play/farm" id="tab-play">PLAY</a>
+  <a href="#/history" id="tab-history">HISTORY</a>
+</nav>
 
 <div class="wallet-modal" id="wallet-modal" hidden role="dialog" aria-modal="true" aria-labelledby="wallet-title">
   <div class="wallet-card">
@@ -810,6 +835,9 @@ footer .pixel{color:var(--green);font-size:11px}
 var canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
 var stage=document.getElementById('stage'),overlay=document.getElementById('overlay');
 var landingView=document.getElementById('landing-view'),gameView=document.getElementById('game-view');
+var historyView=document.getElementById('history-view');
+var tabHome=document.getElementById('tab-home'),tabPlay=document.getElementById('tab-play'),
+  tabHistory=document.getElementById('tab-history');
 var gameHeading=document.getElementById('game-heading');
 var els={score:document.getElementById('hud-score'),flop:document.getElementById('hud-flop'),
   flopLabel:document.getElementById('hud-flop-label'),
@@ -981,26 +1009,24 @@ function renderSliceProgress(){
       :ready
       ?('Batch ready at '+S.farmSlices+' slices — still just ONE farm '+
         'transaction. Keep slicing to grow the batch, or trigger it now.')
-      :('Slice at least '+FARM_SLICE_TARGET+' fruits in a batch. Slicing '+
-        'spends nothing — one batch is one farm transaction, however far '+
-        'past '+FARM_SLICE_TARGET+' you slice.');
+      :('Slice '+FARM_SLICE_TARGET+'+ fruits. Slicing spends nothing — '+
+        'one batch is one farm transaction.');
   }
 }
-/* Batch complete: minimize the game to a strip and bring the transaction
-   log into view, so the settled/failed transaction is what the user sees
-   right after finishing a batch. */
+/* Batch complete: minimize the game to a strip so the saved status on
+   Play is what you see. The transaction log itself is the History tab. */
 function minimizeGameForBatch(){
   S.playing=false;S.entities=[];S.blade=[];overlay.hidden=true;
   gameView.classList.remove('playing');
   gameView.classList.add('batch-done');
   renderSliceProgress();
   requestAnimationFrame(resize);
-  var hp=document.getElementById('history-panel');
-  if(hp&&!hp.hidden&&S.mode==='farm'){
+  var anchor=document.getElementById('status-msg');
+  if(anchor&&S.mode==='farm'){
     var reduced=window.matchMedia&&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    try{hp.scrollIntoView({behavior:reduced?'auto':'smooth',block:'start'});}
-    catch(e){hp.scrollIntoView();}
+    try{anchor.scrollIntoView({behavior:reduced?'auto':'smooth',block:'nearest'});}
+    catch(e){}
   }
 }
 
@@ -1015,8 +1041,7 @@ function setMode(m){S.mode=m;
   els.farmSub.textContent=m==='farm'?('100+ slice batch = 1 farm tx · '+escrowAmountText()+' FLOP'):'free slicing, no FLOP';
   els.farmLabel.textContent=m==='farm'?'FARM ▶':'PRACTICE ▶';
   els.modeLabel.textContent=m==='farm'?'FARM MODE':'PRACTICE MODE';
-  var historyPanel=document.getElementById('history-panel');
-  if(historyPanel)historyPanel.hidden=m!=='farm';
+  if(tabPlay)tabPlay.setAttribute('href','#/play/'+(m==='practice'?'practice':'farm'));
   if(typeof renderSavedFarm==='function')renderSavedFarm();
   renderSliceProgress();
   if(!gameView.hidden){try{history.replaceState(null,'','#/play/'+m);}catch(e){}}}
@@ -1033,15 +1058,14 @@ function startGame(mode){
   setMode(mode);
   if(mode==='farm'&&S.batchTxPending){
     say('The batch farm transaction is still running — it must settle '+
-      'before the next batch can start. Watch Session History below.');
+      'before the next batch can start. Open the History tab to watch it.');
     beep(180,0.15,'square',0.06);return;}
   if(mode==='farm'&&!canQueueSession(true)){
     beep(180,0.15,'square',0.06);return;}
   S.playing=true;S.score=0;S.lives=3;S.time=60;S.elapsed=0;S.sliced=0;
   S.bestCombo=0;S.combo=0;S.entities=[];S.particles=[];S.floaters=[];S.blade=[];
   S.spawnTimer=0.2;overlay.hidden=true;hud();renderSliceProgress();
-  /* Fill the screen while playing; the history panel returns when the
-     batch completes and the game minimizes. */
+  /* Fill the screen while playing. Session History stays on its own tab. */
   gameView.classList.remove('batch-done');
   gameView.classList.add('playing');
   /* Measure the stage after the full-screen layout lands (and once more
@@ -2332,6 +2356,7 @@ function renderClaimPips(done,current){
     claimLivePips.appendChild(pip);}}
 function showClaimLive(title,detail,count,progressPct,checking,pipDone,pipCurrent){
   if(!claimLive)return;
+  clearClaimResultTimer();
   claimLiveFinal=false;
   claimLive.hidden=false;
   claimLive.classList.remove('final','landed');
@@ -2343,6 +2368,7 @@ function showClaimLive(title,detail,count,progressPct,checking,pipDone,pipCurren
   renderClaimPips(pipDone||0,pipCurrent||0);}
 function showClaimFinal(title,detail){
   if(!claimLive)return;
+  clearClaimResultTimer();
   stopClaimTick();
   claimLiveFinal=true;
   claimLive.hidden=false;
@@ -2359,9 +2385,29 @@ function hideClaimLive(){
   if(claimLive){claimLive.hidden=true;
     claimLive.classList.remove('checking','final','landed');}
   renderClaimPips(0,0);}
-/* Saved claim status, shown when the user comes back (or stops watching):
-   pending keeps the amber panel without a spinner chase, landed is green,
-   failed is red, cooldown stays amber. */
+/* Saved claim status. Pending stays up so a claim still in flight can be
+   checked. A finished result (landed, failed, cooldown) shows when it
+   happens, then the panel goes away and is not restored on a later visit. */
+var claimResultTimer=null,claimResultGen=0,claimResultVisibleUntil=0;
+function claimStatusIsTerminal(status){
+  return status==='landed'||status==='failed'||status==='cooldown';}
+function clearClaimResultTimer(){
+  claimResultGen++;
+  claimResultVisibleUntil=0;
+  if(claimResultTimer){clearTimeout(claimResultTimer);claimResultTimer=null;}
+  if(typeof renderSavedClaimBanner==='function')renderSavedClaimBanner();}
+function scheduleClaimResultHide(){
+  var gen=++claimResultGen;
+  claimResultVisibleUntil=Date.now()+8000;
+  if(claimResultTimer)clearTimeout(claimResultTimer);
+  claimResultTimer=setTimeout(function(){
+    claimResultTimer=null;
+    if(gen!==claimResultGen)return;
+    claimResultVisibleUntil=0;
+    if(!claiming)hideClaimLive();
+    if(typeof renderSavedClaimBanner==='function')renderSavedClaimBanner();
+  },8000);
+  if(typeof renderSavedClaimBanner==='function')renderSavedClaimBanner();}
 function showClaimSaved(status,title,detail,count){
   if(!claimLive)return;
   stopClaimTick();
@@ -2374,7 +2420,9 @@ function showClaimSaved(status,title,detail,count){
   claimLiveDetail.textContent=detail;
   claimLiveCount.textContent=count||'';
   claimLiveFill.style.width=status==='pending'?'55%':'100%';
-  renderClaimPips(0,0);}
+  renderClaimPips(0,0);
+  if(claimStatusIsTerminal(status))scheduleClaimResultHide();
+  else clearClaimResultTimer();}
 /* While a claim request is actually in flight: tick the elapsed seconds
    so the panel visibly moves for the whole wait, however long the
    faucet takes to answer (or time out). */
@@ -2436,13 +2484,15 @@ async function waitClaimRetry(seconds,makeText){
    wallet file, or signature.
    The outcome check runs server-side: FruitFLOP's Vercel claim check
    (/api/claim-status) asks the faucet for the receipt's status and reads
-   the live balance from Flop testnet, so coming back later shows
-   pending / landed / failed / cooldown without the phone having stayed
-   on. The receipt is sent to that check in an Authorization header (never
+   the live balance from Flop testnet. A claim that is still pending is
+   shown again when you come back. A finished result (landed, failed,
+   cooldown) is shown when it happens and then goes away — it is not
+   brought back on a later visit. The tracker itself stays saved so a
+   cooldown can still block a second claim and a pending receipt can
+   still be reconciled. The receipt is sent to that check in an Authorization header (never
    in a URL) and is not stored server-side. */
 var FAUCET_URL='https://faucet.flop.network';
 var CLAIM_TRACKER_KEY='fruitflop.claimTracker.v1';
-var claimPageLoadedAt=Date.now();
 var savedClaimBanner=document.getElementById('saved-claim-banner');
 function cleanClaimTracker(d){
   if(!d||typeof d!=='object')return null;
@@ -2453,9 +2503,10 @@ function cleanClaimTracker(d){
   var updatedAt=isFinite(Number(d.updatedAt))?Number(d.updatedAt):startedAt;
   var nextEligibleAt=(typeof d.nextEligibleAt==='string'&&
     isFinite(Date.parse(d.nextEligibleAt)))?d.nextEligibleAt:null;
-  /* Terminal statuses are shown on return, then expire: a landed/failed
-     claim after a day, a cooldown once it has passed. Pending never
-     expires here — the same nonce is re-checked, never replaced. */
+  /* A landed or failed record expires after a day. A cooldown expires
+     once it has passed. Pending never expires here — the same nonce is
+     re-checked, never replaced. Finished statuses stay in storage so
+     they can block a repeat claim, but the page does not show them again. */
   if((d.status==='landed'||d.status==='failed')&&
      Date.now()-updatedAt>24*60*60*1000)return null;
   if(d.status==='cooldown'&&nextEligibleAt&&
@@ -2558,7 +2609,11 @@ function claimStatusText(t){
 function renderSavedClaimBanner(){
   if(!savedClaimBanner)return;
   var t=claimTracker;
-  if(!t||(wallet.connected&&wallet.address!==t.address)){
+  /* Pending is restored. A finished result is shown only for the few
+     seconds after it happens (claimResultVisibleUntil), then hidden. */
+  var showingNow=t&&claimStatusIsTerminal(t.status)&&Date.now()<claimResultVisibleUntil;
+  if(!t||(claimStatusIsTerminal(t.status)&&!showingNow)||
+     (wallet.connected&&wallet.address!==t.address)){
     savedClaimBanner.hidden=true;savedClaimBanner.textContent='';return;}
   var text=claimStatusText(t);
   savedClaimBanner.className='saved-claim-banner'+
@@ -2697,7 +2752,15 @@ function recordClaimStatusResult(tracker,result){
 function showSavedClaim(tracker){
   var text=claimStatusText(tracker);
   showClaimSaved(tracker.status,text.title,text.detail,text.count);
-  say(text.title.charAt(0)+text.title.slice(1).toLowerCase()+': '+text.detail);
+  if(claimStatusIsTerminal(tracker.status)){
+    var short=text.title.charAt(0)+text.title.slice(1).toLowerCase()+'.';
+    if(tracker.status==='landed')short+=' Hit FARM and slice.';
+    else if(tracker.status==='cooldown'&&tracker.nextEligibleAt)
+      short+=' Next claim after '+new Date(tracker.nextEligibleAt).toLocaleString()+'.';
+    else if(tracker.status==='cooldown')short+=' Come back in 24 hours.';
+    else short+=' Nothing was paid.';
+    say(short);
+  }else say(text.title.charAt(0)+text.title.slice(1).toLowerCase()+': '+text.detail);
   renderSavedClaimBanner();
 }
 var claimCheckPromise=null;
@@ -2712,13 +2775,10 @@ function checkSavedClaim(reason){
       if(!tracker){claimTracker=null;persistClaimTracker();return;}
       claimTracker=tracker;
       if(tracker.status!=='pending'){
-        /* Terminal status from an earlier visit (or an explicit refresh):
-           show it with a live balance re-read. A claim that just finished
-           in this tab already showed its result live. */
-        if(tracker.updatedAt<claimPageLoadedAt||reason==='refresh'){
-          showSavedClaim(tracker);
-          if(wallet.connected)refreshBalance(true);
-        }else renderSavedClaimBanner();
+        /* Finished (landed, failed, cooldown): do not show it again on
+           load, reconnect, returning to the tab, a route change, or
+           Refresh balance. The result was shown when it happened. */
+        renderSavedClaimBanner();
         return;
       }
       if(tracker.phase==='busy'||tracker.phase==='rate_limited'){
@@ -3786,8 +3846,8 @@ function hexFromBytes(bytes){
 }
 function shortChannelId(id){return id?id.slice(0,10)+'…'+id.slice(-4):'';}
 /* ----- session history log -----
-   One entry per Farm session, newest first, below the game on the Farm
-   page. Kept on this phone across refreshes so settled and failed
+   One entry per Farm session, newest first, on the History tab.
+   Kept on this phone across refreshes so settled and failed
    sessions can be checked later. PUBLIC data only — time, status, miner,
    escrow, vouchers, channel id. Never the key, password, wallet file,
    or session seed. A channel's entry updates in place as it moves
@@ -5425,7 +5485,7 @@ async function runFarmQueue(){
         farmStatus('<b>BATCH COMPLETE</b> · '+doneSlices+' slices · farm '+
           'transaction '+(batchOutcome==='settled'?'settled':'failed')+
           ' · counter reset to 0 — slice another batch to farm again. '+
-          'See the saved status and Session History below; you can leave '+
+          'See the saved status here and the session in the History tab; you can leave '+
           'and come back to check it server-side.');
         /* The batch is done: re-check older Pending/Stuck/Failed entries
            too, in case one settled on-chain after being marked Pending. */
@@ -5442,28 +5502,59 @@ async function runFarmQueue(){
   }
 }
 
-/* ---------- pages: landing <-> game ---------- */
-function showLanding(){
+/* ---------- pages: home, play, history ---------- */
+function setCurrentTab(which){
+  var tabs={home:tabHome,play:tabPlay,history:tabHistory};
+  Object.keys(tabs).forEach(function(name){
+    var el=tabs[name];
+    if(!el)return;
+    if(name===which)el.setAttribute('aria-current','page');
+    else el.removeAttribute('aria-current');
+  });
+}
+function leavePlaySurface(){
   S.playing=false;S.entities=[];S.blade=[];overlay.hidden=false;
   gameView.classList.remove('playing');
-  gameView.hidden=true;landingView.hidden=false;
+  /* A finished claim panel does not follow you to another tab. A claim
+     still in progress, or one that is still pending, stays put. */
+  if(!claiming&&claimTracker&&claimStatusIsTerminal(claimTracker.status))
+    hideClaimLive();
+}
+function showLanding(){
+  leavePlaySurface();
+  gameView.hidden=true;
+  if(historyView)historyView.hidden=true;
+  landingView.hidden=false;
+  setCurrentTab('home');
   document.title='FruitFLOP — Slice fruit. Farm inference.';
   /* Coming back to the landing page shows any saved farm / reclaim
-     status in its banner, checked server-side. */
+     status in its banner, checked server-side. A pending claim banner
+     can show too; a finished claim does not. */
   checkSavedFarm('route');}
+function showHistory(){
+  leavePlaySurface();
+  gameView.hidden=true;landingView.hidden=true;
+  if(historyView)historyView.hidden=false;
+  setCurrentTab('history');
+  document.title='History — FruitFLOP';
+  window.scrollTo(0,0);
+}
 function showGame(mode){
   S.playing=false;S.entities=[];S.blade=[];
   gameView.classList.remove('playing');
-  landingView.hidden=true;gameView.hidden=false;
+  landingView.hidden=true;
+  if(historyView)historyView.hidden=true;
+  gameView.hidden=false;
+  setCurrentTab('play');
   setMode(mode);
   document.title=(mode==='farm'?'Farm':'Practice')+' — FruitFLOP';
   window.scrollTo(0,0);resize();
   els.oTitle.textContent=mode==='farm'?'FARM MODE':'PRACTICE';
   els.oText.textContent=mode==='farm'
     ?(!wallet.connected&&lastKnown
-      ?'Last known balance: '+WalletCrypto.formatFlop(lastKnown.free,4)+' FLOP. Refresh = reconnect — your key is never saved, so choose wallet.json again, then claim and hit FARM. Slice a batch of 100+ fruits, then trigger its one farm transaction escrowing the miner minimum, currently '+escrowAmountText()+' FLOP. Bombs cost a life.'
-      :'Connect your wallet, claim the faucet from this phone, then hit FARM. Slice a batch of 100+ fruits, then trigger its one farm transaction escrowing the miner minimum, currently '+escrowAmountText()+' FLOP, that settles on-chain — slicing itself spends nothing. Bombs cost a life — so does letting fruit drop.')
-    :'Free slicing, no FLOP spent. Swipe through the fruit, chain combos, and dodge the bombs.';
+      ?'Last known '+WalletCrypto.formatFlop(lastKnown.free,4)+' FLOP. Reconnect, claim, then hit FARM. One batch is one farm transaction ('+escrowAmountText()+' FLOP). Bombs cost a life.'
+      :'Connect, claim the faucet, then hit FARM. Slice 100+ fruits and trigger one farm transaction ('+escrowAmountText()+' FLOP). Slicing spends nothing. Bombs cost a life.')
+    :'Free slicing, no FLOP spent. Swipe through the fruit and dodge the bombs.';
   overlay.hidden=false;
   hud();
   if(mode==='farm')refreshEscrowPreview();
@@ -5474,8 +5565,7 @@ function showGame(mode){
   else say(wallet.connected?'Claim the faucet below, then hit FARM.'
     :(lastKnown?'Last known: '+WalletCrypto.formatFlop(lastKnown.free,4)+' FLOP. Refresh = reconnect — your key is never saved.'
                :'Connect your wallet, claim the faucet, then hit FARM.'));
-  /* Coming back to the game page shows any saved claim status, checked
-     server-side with the balance re-read live. */
+  /* A pending claim is re-checked here. A finished claim is not shown again. */
   checkSavedClaim('route');
   /* Same for a saved farm / reclaim status: pending, settled, stuck /
      refundable, or refunded, with balance and history re-read live. */
@@ -5484,10 +5574,12 @@ function showGame(mode){
   gameHeading.focus({preventScroll:true});}
 function route(){
   var h=window.location.hash;
-  if(h==='#/play/farm')showGame('farm');
+  if(h==='#/play'||h==='#/play/farm')showGame('farm');
   else if(h==='#/play/practice')showGame('practice');
+  else if(h==='#/history')showHistory();
   else{showLanding();
-    if(h==='#how'){var t=document.getElementById('how');if(t)t.scrollIntoView();}
+    if(h==='#how'){var t=document.getElementById('how');
+      if(t){if(t.open!==undefined)t.open=true;t.scrollIntoView();}}
     else window.scrollTo(0,0);}}
 window.addEventListener('hashchange',route);
 syncEscrowCopy();hud();setMode('farm');renderSliceProgress();updateReclaimUi();route();refreshEscrowPreview();
@@ -5496,8 +5588,8 @@ syncEscrowCopy();hud();setMode('farm');renderSliceProgress();updateReclaimUi();r
    after being marked Pending flips to Settled, and one still open shows
    Pending or Stuck by its deadline, without waiting for a reconnect. */
 reconcileHistory('load');
-/* Same for a saved faucet claim: if one was left pending, check it
-   server-side now and show pending / landed / failed / cooldown. */
+/* A saved faucet claim that is still pending is checked server-side now.
+   A finished claim (landed, failed, cooldown) is not shown again. */
 checkSavedClaim('load');
 /* Same for a saved farm session or stuck reclaim: check its channel
    server-side now and show pending / settled / stuck / refundable /
