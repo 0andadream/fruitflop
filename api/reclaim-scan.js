@@ -431,6 +431,10 @@ function decodeChannel(channelId, valueHex, address, currentBlock) {
     state = 'PendingAck';
     action = 'expireForceOpen';
     ackDeadline = readU32LE(bytes, 238);
+    // A zero ack deadline is unset, not block 0. Using it raw would mark
+    // every PendingAck channel eligible and the page would submit
+    // expireForceOpen too early (BadState, and the fee is still burned).
+    if (!ackDeadline) ackDeadline = openedAt + ACK_WINDOW_BLOCKS;
     deadlineBlock = ackDeadline;
   } else {
     // A state this relay does not know: report it as tracked-but-unknown

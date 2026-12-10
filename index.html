@@ -455,9 +455,10 @@ footer .pixel{color:var(--green);font-size:11px}
       <article class="step"><div class="num">01</div><h3>CLAIM THE FAUCET</h3>
         <p>Connect your wallet first: choose your <strong>wallet.json</strong> and type its password —
           both stay on your phone, never on a server, and no seed phrase is ever asked for.
-          Then claim it yourself, from your own phone, once every 24 hours. Once the claim
-          is submitted you can close this and do other things — the faucet queue keeps
-          processing it, and FruitFLOP shows the saved claim status when you come back.</p></article>
+          Then claim it yourself, from your own phone, once every 24 hours. The claim
+          is the same synchronous request as the CLI claim loop: if the faucet is busy
+          it waits and tries again until a grant or a real refusal. Leave this page
+          open while it retries. If you leave, tap Claim Faucet again to resume.</p></article>
       <article class="step"><div class="num">02</div><h3>SLICE TO FARM</h3>
         <p>Each fruit you slice in farm mode adds 1 to the batch counter — no FLOP is
           spent while you slice. Slice freely past 100, even to 500: the whole batch
@@ -527,18 +528,16 @@ footer .pixel{color:var(--green);font-size:11px}
     </details>
     <details>
       <summary>Do I need to leave the screen on while a claim is pending?</summary>
-      <p>No. The claim is signed in your browser and submitted from your phone, then the
-        faucet queues it and returns a receipt. You can close FruitFLOP and do other
-        things — the grant keeps processing in the faucet queue without your screen on.
-        The receipt and your public address and claim nonce are saved on this phone
-        (never your key or password), and when you come back FruitFLOP's server-side
-        claim check asks the faucet for that receipt's status and re-reads your balance
-        live, showing pending, landed, failed, or cooldown. If a claim's outcome is
-        unknown, FruitFLOP keeps re-checking the same nonce with no attempt cap until
-        the faucet grants it or refuses it, showing the attempt counter and countdown
-        while it retries. While you stay and watch, the retrying panel keeps counting
-        and checking live; tapping STOP CLAIMING only stops watching, it does not
-        cancel a submitted claim.</p>
+      <p>Leave it open while the claim loop is retrying. The claim is signed in your
+        browser and sent from your phone as a synchronous faucet request — the same
+        body the CLI sends, with no <code>async</code> flag. A busy faucet (503)
+        waits at least 30 seconds plus a little jitter, then tries again. A rate
+        limit (429) waits the faucet's retry-after plus about 15 seconds. It stops
+        on a grant, on <code>ip_cooldown</code>, on <code>agent_spend_missing</code>,
+        and on a bad password. It does not hammer. If you close the page, tap Claim
+        Faucet again: an unknown outcome is re-checked on the same nonce, so it
+        cannot pay twice. Your key and password never leave this phone. A receipt
+        from an older queued claim is still checked when you come back.</p>
     </details>
     <details>
       <summary>Do I need to leave the screen on while farming or reclaiming?</summary>
@@ -723,8 +722,8 @@ footer .pixel{color:var(--green);font-size:11px}
     pending channels on-chain (only your public address and those public channel
     ids are sent to it) and the refund for each one past its deadline is signed
     here in your browser.
-    A submitted faucet claim does not need this tab open: the faucet queues it,
-    and its saved status is checked server-side when you come back. A triggered
+    A faucet claim retries in this tab the way the CLI claim loop does, and
+    resumes when you tap Claim Faucet again. A triggered
     farm batch does not need this tab open either: once its channel is open the
     session is saved on this phone and checked server-side when you come back —
     pending, settled, stuck, or refunded, with balance and Session History
@@ -804,6 +803,7 @@ footer .pixel{color:var(--green);font-size:11px}
   </div>
 </div>
 
+<script src="lib/farm-policy.js"></script>
 <script>
 (function(){
 "use strict";
@@ -2427,12 +2427,13 @@ async function waitClaimRetry(seconds,makeText){
       (1-remaining/totalMs)*100,false,text.pipDone||0,text.pipCurrent||0);
     await sleep(Math.min(250,remaining));}}
 /* ----- saved claim tracker + server-side status check -----
-   A claim is signed in this browser and submitted from this phone's IP to
-   the faucet's async lane, which queues it and returns a status receipt.
-   The grant then processes in the faucet queue whether or not this tab
-   stays open. What is saved on this phone is only the public address, the
-   claim nonce, the faucet receipt, the pre-claim balance, and the last
-   known status — never the key, password, wallet file, or signature.
+   A claim is signed in this browser and POSTed from this phone's IP as the
+   synchronous CLI body (address, nonce, signature — no async flag). A 503
+   waits at least 30s plus jitter; a 429 waits retry-after plus about 15s.
+   The page stays open for that loop. What is saved on this phone is only
+   the public address, the claim nonce, an older receipt if one exists, the
+   pre-claim balance, and the last known status — never the key, password,
+   wallet file, or signature.
    The outcome check runs server-side: FruitFLOP's Vercel claim check
    (/api/claim-status) asks the faucet for the receipt's status and reads
    the live balance from Flop testnet, so coming back later shows
@@ -3241,10 +3242,11 @@ els.claim.addEventListener('click',function(){
     openWallet(els.claim);return;}
   claimFaucet();
 });
-/* Faucet async lane: check the faucet is bound to Flop testnet before
-   signing, exactly as the SDK does, and learn whether async receipt
-   queueing is advertised. If it is not, the claim falls back to the
-   SDK's synchronous claim with the same nonce handling. */
+/* Check the faucet is bound to Flop testnet before signing, the same
+   check the CLI and SDK do. /chain may advertise asyncClaims, but that
+   lane is not what CLI 0.11.1 sends: POST with async:true hangs on the
+   live faucet and never returns the 503 the claim loop retries. Claims
+   stay synchronous. */
 async function faucetChain(){
   var r=await fetchJson(FAUCET_URL+'/chain',{method:'GET',credentials:'omit',
     headers:{'Accept':'application/json'}},10000);
@@ -3252,7 +3254,7 @@ async function faucetChain(){
   if(!r.ok||!d||d.network!=='testnet'||
      String(d.genesisHash||'').toLowerCase()!==FLOP_GENESIS)
     throw new Error('Faucet chain check failed — nothing was submitted. Try again.');
-  return {asyncClaims:d.asyncClaims===true};
+  return {asyncClaims:false};
 }
 function claimBytesToHex(bytes){
   var s='0x';
@@ -3261,69 +3263,24 @@ function claimBytesToHex(bytes){
   return s;
 }
 function normalizeClaimPost(httpStatus,data,retryAfterHeader){
-  data=(data&&typeof data==='object')?data:{};
-  var details=(data.details&&typeof data.details==='object')?data.details:{};
-  var reason=typeof data.reason==='string'?data.reason:'';
-  var statusText=typeof data.status==='string'?data.status:'';
-  var retryAfter=isFinite(Number(data.retryAfterSeconds))?Number(data.retryAfterSeconds)
-    :(/^\d+$/.test(String(retryAfterHeader||''))?Number(retryAfterHeader):null);
-  var out={success:false,outcome:'refused',status:httpStatus,reason:reason,
-    error:typeof data.error==='string'?data.error.slice(0,240):'',
-    amount:(typeof data.amount==='number'&&isFinite(data.amount))?data.amount:
-      (/^\d+(\.\d+)?$/.test(String(data.amount||''))?String(data.amount):null),
-    txHash:/^0x[0-9a-fA-F]{64}$/.test(String(data.txHash||''))?String(data.txHash):null,
-    receipt:(typeof data.receipt==='string'&&data.receipt.length>=8&&
-      data.receipt.length<=512&&!/[\s]/.test(data.receipt))?data.receipt:null,
-    queue:typeof data.queue==='string'?data.queue:
-      (typeof details.queue==='string'?details.queue:''),
-    nextEligibleAt:null,nextFreeAt:null,retryAfterSeconds:retryAfter};
-  [data.nextEligibleAt,details.nextEligibleAt].forEach(function(v){
-    if(!out.nextEligibleAt&&typeof v==='string'&&isFinite(Date.parse(v)))
-      out.nextEligibleAt=v;});
-  [data.nextFreeAt,details.nextFreeAt].forEach(function(v){
-    if(!out.nextFreeAt&&typeof v==='string'&&isFinite(Date.parse(v)))
-      out.nextFreeAt=v;});
-  if(httpStatus>=200&&httpStatus<300&&
-     (data.success===true||statusText==='included'||statusText==='finalized')&&
-     out.txHash){
-    out.success=true;out.outcome='accepted';return out;
-  }
-  if(httpStatus===202&&out.receipt){
-    out.outcome='pending';return out;
-  }
-  if(httpStatus>=200&&httpStatus<300){
-    /* A success-shaped answer we cannot verify may have paid. */
-    out.outcome='unknown';
-    out.error=out.error||'Faucet returned an incomplete funding response';
-    return out;
-  }
-  var knownRefused=['faucet_busy','signing_held','transfer_failed',
-    'transfer_preparation_failed'].indexOf(reason)>=0;
-  if((httpStatus>=500||httpStatus===408)&&!knownRefused)out.outcome='unknown';
-  return out;
+  return FruitFlopPolicy.classifyClaimHttp(httpStatus,data,retryAfterHeader);
 }
-async function postAgentClaim(address,nonce,signatureHex,useAsync,sdk,signBytes){
-  if(!useAsync){
-    var sdkResult=await sdk.claimTestnetAgentFunds(address,{
-      nonce:nonce,sign:function(){return signBytes;}});
-    return Object.assign({receipt:null,queue:''},sdkResult);
-  }
+/* The CLI 0.11.1 body: address, nonce, signature. No async flag.
+   A timeout is an unknown outcome for this same nonce, not a new claim. */
+async function postAgentClaim(address,nonce,signatureHex){
   var ctrl=('AbortController' in window)?new AbortController():null;
   var timer=ctrl?setTimeout(function(){ctrl.abort();},30000):null;
   try{
     var res=await fetch(FAUCET_URL+'/v1/testnet/agent-claims',{
       method:'POST',credentials:'omit',redirect:'error',
       headers:{'Content-Type':'application/json','Accept':'application/json'},
-      body:JSON.stringify({address:address,nonce:nonce,
-        signature:signatureHex,async:true}),
+      body:JSON.stringify({address:address,nonce:nonce,signature:signatureHex}),
       signal:ctrl?ctrl.signal:undefined});
     var text=await res.text();var data=null;
     try{data=JSON.parse(text);}catch(e){}
     return normalizeClaimPost(res.status,data,
       res.headers&&res.headers.get?res.headers.get('retry-after'):null);
   }catch(e){
-    /* Timeout or lost answer: the claim may have been queued. The same
-       nonce is reconciled, never a new one. */
     return {success:false,outcome:'unknown',status:0,reason:'',
       error:'Faucet request outcome unknown: '+(e&&e.message?e.message:String(e)),
       amount:null,txHash:null,receipt:null,queue:'',
@@ -3404,7 +3361,7 @@ async function claimFaucet(){
         elapsed+'s',100,true,0,0);}
     loadTick();
     claimTickTimer=setInterval(loadTick,250);
-    var sdk=await loadFlopLibs();
+    await loadFlopLibs();
     var pair=await makePair();
     stopClaimTick();
     var existing=(claimTracker&&claimTracker.address===address)
@@ -3445,7 +3402,7 @@ async function claimFaucet(){
         if(lk)baselineFree=String(lk.free);
       }
     }
-    var chain=await faucetChain();
+    await faucetChain();
     var nonce=resume?existing.nonce:Date.now().toString();
     tracker=setClaimTracker({address:address,nonce:nonce,status:'pending',
       phase:resume?((existing.phase==='busy'||existing.phase==='rate_limited')
@@ -3479,17 +3436,21 @@ async function claimFaucet(){
       startClaimChecking(attempt,unknownAttempt,nonce,retryReason);
       var result;
       try{
-        result=await postAgentClaim(address,nonce,signedHex,
-          chain.asyncClaims,sdk,signedBytes);
+        result=await postAgentClaim(address,nonce,signedHex);
       }finally{stopClaimTick();}
       retryReason='';
-      if(result.success){
+      /* Same decisions as claim-loop.sh: grant stops, 503 waits >=30s
+         plus jitter, 429 waits retry_after+15s, ip_cooldown /
+         agent_spend_missing / a bad password stop. Unknown keeps the nonce. */
+      var decision=FruitFlopPolicy.claimAttemptDecision(result,{
+        nonce:nonce,nowMs:Date.now(),rng:Math.random});
+      if(decision.type==='grant'||result.success){
         tracker=updateClaimTracker({status:'landed',phase:'landed',
           amount:result.amount,txHash:result.txHash,reason:'',error:''});
         finishLanded();
         return;
       }
-      if(result.outcome==='pending'&&result.receipt){
+      if(decision.type==='pending'&&result.receipt){
         tracker=updateClaimTracker({status:'pending',phase:'queued',
           receipt:result.receipt,
           retryAfterSeconds:result.retryAfterSeconds,reason:'',error:''});
@@ -3505,140 +3466,76 @@ async function claimFaucet(){
             'queue — you can close this and come back to check whether it landed.');
           return;
         }
-        /* Receipt stopped answering: the outcome is unknown, so keep
-           reconciling the SAME nonce with no attempt cap — never a new
-           claim — until the faucet grants or refuses it, or the user
-           taps STOP CLAIMING. Same 15s backoff as an unknown outcome. */
+        /* Receipt stopped answering: same nonce, busy-loop backoff. */
         unknownAttempt++;
-        tracker=updateClaimTracker({phase:'receipt_rejected',receipt:null});
-        say('Claim outcome still unconfirmed — retrying / reconciling the '+
-          'same request (attempt '+unknownAttempt+'), not sending a new '+
-          'claim. No attempt cap…');
-        await waitClaimRetry(15,function(left){
+        var lostWait=FruitFlopPolicy.busyWait(null,Math.random);
+        tracker=updateClaimTracker({phase:'receipt_rejected',receipt:null,
+          retryAfterSeconds:lostWait});
+        say('Claim outcome still unconfirmed — retrying the same request '+
+          '(attempt '+unknownAttempt+') in '+lostWait+'s, not a new claim.');
+        await waitClaimRetry(lostWait,function(left){
           return {title:'RETRYING / RECONCILING',
             detail:'Attempt '+unknownAttempt+' · next check in '+left+
-              's · checking the same request, nonce '+nonce+' — not a new '+
-              'claim. No attempt cap: this keeps retrying until the faucet '+
-              'grants or refuses it. Tap STOP CLAIMING to stop watching; '+
-              'the saved claim can be checked when you come back.',
+              's · same request, nonce '+nonce+'. Tap STOP CLAIMING to stop.',
             sub:'reconciling · attempt '+unknownAttempt+
               ' · next check in '+left+'s · tap to stop',
             count:'ATTEMPT '+unknownAttempt+' · '+left+'s',
             pipDone:unknownAttempt-1,pipCurrent:unknownAttempt};});
         continue;
       }
-      var reason=result.reason||'';
-      if(result.outcome==='unknown'){
-        /* May have paid or queued: reconcile the SAME nonce, never a new
-           one, with NO attempt cap — keep retrying on the same 15s backoff
-           until the faucet grants it or returns a refusal / cooldown
-           (handled below), or the user taps STOP CLAIMING. */
-        tracker=updateClaimTracker({status:'pending',phase:'unknown',
-          reason:reason,error:result.error||''});
-        unknownAttempt++;
-        say('Claim outcome unknown — retrying / reconciling the same request '+
-          '(attempt '+unknownAttempt+'), not sending a new claim. '+
-          'No attempt cap…');
-        await waitClaimRetry(15,function(left){
-          return {title:'RETRYING / RECONCILING',
-            detail:'Attempt '+unknownAttempt+' · next check in '+left+
-              's · checking the same request, nonce '+nonce+' — not a new '+
-              'claim. No attempt cap: this keeps retrying until the faucet '+
-              'grants or refuses it. Tap STOP CLAIMING to stop watching; '+
-              'the saved claim can be checked when you come back.',
-            sub:'reconciling · attempt '+unknownAttempt+
-              ' · next check in '+left+'s · tap to stop',
-            count:'ATTEMPT '+unknownAttempt+' · '+left+'s',
-            pipDone:unknownAttempt-1,pipCurrent:unknownAttempt};});
-        continue;
-      }
-      /* A definite answer ends reconciliation: a grant returned above, and
-         the refusals / cooldowns below stop with their reason and
-         next-eligible time. Busy (503) / rate-limited (429) keep backing
-         off and retrying as before — but once an outcome has been unknown,
-         the nonce stays locked (see the busy branch) so reconciling can
-         never turn into a second claim. */
-      if(reason==='agent_spend_missing'){
-        var spendWhen=result.nextEligibleAt||result.nextFreeAt||null;
-        tracker=updateClaimTracker({status:'failed',phase:'failed',
-          reason:reason,error:result.error||'',nextEligibleAt:spendWhen,
-          retryAfterSeconds:result.retryAfterSeconds});
-        finishSaved();
-        say('Faucet refused: refill needs finalized inference spend since the last grant. Farm (or reclaim stuck escrow) first.'+
-          (spendWhen?' Next claim after '+new Date(spendWhen).toLocaleString()+'.':''));
-        return;
-      }
-      if(reason==='ip_cooldown'||reason==='agent_daily_cap'||reason==='daily_cap'){
-        var when=result.nextEligibleAt||result.nextFreeAt||
+      if(decision.type==='stop'){
+        var stopWhen=result.nextEligibleAt||result.nextFreeAt||
           (result.retryAfterSeconds
             ?new Date(Date.now()+result.retryAfterSeconds*1000).toISOString():null);
-        tracker=updateClaimTracker({status:'cooldown',phase:'cooldown',
-          reason:reason,error:result.error||'',nextEligibleAt:when,
-          retryAfterSeconds:result.retryAfterSeconds});
+        tracker=updateClaimTracker({status:decision.stopStatus||'failed',
+          phase:decision.phase,reason:decision.reason,error:result.error||'',
+          nextEligibleAt:stopWhen,retryAfterSeconds:result.retryAfterSeconds});
         finishSaved();
-        say('Already claimed for this period.'+(when?' Next claim after '+new Date(when).toLocaleString()+'.':' Come back in 24 hours.'));
+        if(decision.reason==='agent_spend_missing'||decision.reason==='spend_required'){
+          say('Faucet refused: refill needs finalized inference spend since the last grant. Farm (or reclaim stuck escrow) first.'+
+            (stopWhen?' Next claim after '+new Date(stopWhen).toLocaleString()+'.':''));
+        }else if(decision.stopStatus==='cooldown'){
+          say('Already claimed for this period.'+(stopWhen?' Next claim after '+new Date(stopWhen).toLocaleString()+'.':' Come back in 24 hours.'));
+        }else if(decision.reason==='bad_password'){
+          say('Claim stopped: the keystore password was rejected. Nothing was submitted.');
+        }else{
+          say('Faucet refused the claim'+(decision.reason?' ('+decision.reason+')':'')+
+            (result.error?': '+result.error:'')+'. Nothing was paid.'+
+            (stopWhen?' Next claim after '+new Date(stopWhen).toLocaleString()+'.':''));
+        }
         return;
       }
-      var busy=(result.status===503||reason==='faucet_busy');
-      var tooFast=(result.status===429);
-      if(busy||tooFast){
-        var wait=Math.max(result.retryAfterSeconds||0,busy?30:60)+Math.floor(Math.random()*5);
-        var reconcilingUnknown=unknownAttempt>0;
-        /* The next same-nonce check is a new reconciliation attempt, so
-           the counter advances even when busy / rate-limited answers
-           interrupt reconciling. */
-        if(reconcilingUnknown)unknownAttempt++;
-        if(!reconcilingUnknown&&!(busy&&result.queue==='busy')){
-          /* A full faucet queue may have recorded this nonce as failed,
-             so the retry signs a higher nonce. An edge-busy queue never
-             reached the faucet, so the same signed request is repeated.
-             Once an outcome has been unknown, though, the nonce is locked:
-             reconciling never sends a new claim / new nonce. */
-          nonce=Math.max(Date.now(),Number(nonce)+1).toString();
-        }
-        tracker=updateClaimTracker({status:'pending',
-          phase:reconcilingUnknown?'unknown':(busy?'busy':'rate_limited'),
-          nonce:nonce,receipt:null,
-          reason:reason,retryAfterSeconds:wait});
-        retryReason=busy?'busy':'rate limited';
-        say(reconcilingUnknown
-          ? 'Faucet '+(busy?'busy':'rate limited')+' — reconciling the same '+
-            'request (attempt '+unknownAttempt+') in '+wait+'s, same nonce, '+
-            'no attempt cap. Tap STOP CLAIMING to stop watching.'
-          : 'Faucet '+(busy?'busy':'rate limited')+' — retrying in '+wait+
-            's (attempt '+(attempt+1)+' next). Tap STOP CLAIMING to stop.');
-        await waitClaimRetry(wait,function(left){
-          return {title:busy?'FAUCET BUSY — RETRYING':'RATE LIMITED — RETRYING',
-            detail:reconcilingUnknown
-              ? 'Attempt '+unknownAttempt+' in '+left+'s · faucet was '+
-                (busy?'busy':'rate limited')+' · backing off, then '+
-                're-checking the same request, nonce '+nonce+' — not a new '+
-                'claim. No attempt cap. Tap STOP CLAIMING to stop watching.'
-              : 'Attempt '+(attempt+1)+' in '+left+'s · backing off as the '+
-                'faucet asked. Tap STOP CLAIMING to stop.',
-            sub:reconcilingUnknown
-              ? 'reconciling · attempt '+unknownAttempt+
-                ' · next check in '+left+'s · tap to stop'
-              : (busy?'faucet busy':'rate limited')+
-                ' · retrying in '+left+'s · tap to stop',
-            count:reconcilingUnknown
-              ? 'ATTEMPT '+unknownAttempt+' · '+left+'s':undefined,
-            pipDone:reconcilingUnknown?unknownAttempt-1:0,
-            pipCurrent:reconcilingUnknown?unknownAttempt:0};});
-        continue;
-      }
-      var refusalWhen=result.nextEligibleAt||result.nextFreeAt||
-        (result.retryAfterSeconds
-          ?new Date(Date.now()+result.retryAfterSeconds*1000).toISOString():null);
-      tracker=updateClaimTracker({status:'failed',phase:'failed',
-        reason:reason,error:result.error||'',nextEligibleAt:refusalWhen,
-        retryAfterSeconds:result.retryAfterSeconds});
-      finishSaved();
-      say('Faucet refused the claim'+(reason?' ('+reason+')':'')+
-        (result.error?': '+result.error:'')+'. Nothing was paid.'+
-        (refusalWhen?' Next claim after '+
-          new Date(refusalWhen).toLocaleString()+'.':''));
-      return;
+      nonce=decision.nonce;
+      var wait=decision.waitSeconds;
+      var busy=decision.phase==='busy';
+      var tooFast=decision.phase==='rate_limited';
+      var reconcilingUnknown=decision.phase==='unknown';
+      if(reconcilingUnknown)unknownAttempt++;
+      tracker=updateClaimTracker({status:'pending',phase:decision.phase,
+        nonce:nonce,receipt:null,reason:decision.reason||result.reason||'',
+        error:result.error||'',retryAfterSeconds:wait});
+      retryReason=tooFast?'rate limited':(busy?'busy':'unconfirmed');
+      say(reconcilingUnknown
+        ? 'Claim outcome unknown — retrying the same request (attempt '+
+          unknownAttempt+') in '+wait+'s. Tap STOP CLAIMING to stop.'
+        : 'Faucet '+(busy?'busy':'rate limited')+' — retrying in '+wait+
+          's (attempt '+(attempt+1)+' next). Tap STOP CLAIMING to stop.');
+      await waitClaimRetry(wait,function(left){
+        return {title:reconcilingUnknown?'RETRYING / RECONCILING':
+            (busy?'FAUCET BUSY — RETRYING':'RATE LIMITED — RETRYING'),
+          detail:reconcilingUnknown
+            ? 'Attempt '+unknownAttempt+' in '+left+'s · same nonce '+nonce+
+              '. Tap STOP CLAIMING to stop.'
+            : 'Attempt '+(attempt+1)+' in '+left+'s · backing off as the '+
+              'faucet asked ('+wait+'s). Tap STOP CLAIMING to stop.',
+          sub:(reconcilingUnknown?'reconciling · attempt '+unknownAttempt:
+              (busy?'faucet busy':'rate limited'))+
+            ' · retrying in '+left+'s · tap to stop',
+          count:reconcilingUnknown
+            ? 'ATTEMPT '+unknownAttempt+' · '+left+'s':undefined,
+          pipDone:reconcilingUnknown?unknownAttempt-1:0,
+          pipCurrent:reconcilingUnknown?unknownAttempt:0};});
+      continue;
     }
     if(tracker&&tracker.status==='pending'&&
        (tracker.phase==='unknown'||tracker.phase==='queued'||
@@ -4178,7 +4075,7 @@ async function reconcileHistoryOnce(reason){
         }catch(e){}
         var recoveryPlan=channelRecoveryPlan(
           channel.state?channel.state.type:'',block,openedAt,maxDuration,
-          ackDeadline,challengeEnd);
+          ackDeadline,challengeEnd,ackWindow);
         results.push({channelId:entry.channelId,
           state:channel.state?channel.state.type:'',agent:agent,
           miner:miner,escrow:escrow,pastDeadline:!!recoveryPlan.eligible});
@@ -4239,22 +4136,12 @@ async function reconcileHistoryOnce(reason){
     hud();
   }
 }
-/* Which refund call a channel needs, and from which block. Pure, so the
-   deadline rules are testable without a chain. All block values are BigInt. */
-function channelRecoveryPlan(state,block,openedAt,maxDuration,ackDeadline,challengeEnd){
-  if(state==='Closed'||state==='Missing')
-    return {action:null,eligible:false,done:true,deadline:null};
-  if(state==='PendingAck')
-    return {action:'expireForceOpen',deadline:ackDeadline,done:false,
-      eligible:ackDeadline!==null&&block>ackDeadline};
-  if(state==='Open'){
-    var deadline=(openedAt!==null&&maxDuration!==null)?openedAt+maxDuration:null;
-    return {action:'timeout',deadline:deadline,done:false,
-      eligible:deadline!==null&&block>deadline};}
-  if(state==='Settling')
-    return {action:'finalize',deadline:challengeEnd,done:false,
-      eligible:challengeEnd!==null&&block>challengeEnd};
-  return {action:null,eligible:false,done:false,deadline:null};
+/* Which refund call a channel needs, and from which block. The rules
+   live in lib/farm-policy.js (same ones reclaim-channels.mjs uses):
+   Open past maxDuration is timeout, never finalize. */
+function channelRecoveryPlan(state,block,openedAt,maxDuration,ackDeadline,challengeEnd,ackWindow){
+  return FruitFlopPolicy.channelRecoveryPlan(state,block,openedAt,maxDuration,
+    ackDeadline,challengeEnd,ackWindow==null?600n:ackWindow);
 }
 /* Miner relay: miner endpoints send no CORS headers, so a browser cannot
    read their replies directly and no Farm session could ever settle. The
@@ -4353,9 +4240,11 @@ function scheduleReclaimCheck(ms){
 /* HTTPS RPC has no subscriptions, so signAndSend with a status callback
    cannot work there. Submit without a callback, then poll the channel
    at the finalized head until it closes (or 180s passes). */
-async function submitChannelCallHttp(api,pair,method,channelId){
-  var tx=api.tx.computeChannel&&api.tx.computeChannel[method]&&
-    api.tx.computeChannel[method](channelId);
+async function submitChannelCallHttp(api,pair,method,channelId,tx){
+  if(!tx){
+    tx=api.tx.computeChannel&&api.tx.computeChannel[method]&&
+      api.tx.computeChannel[method](channelId);
+  }
   if(!tx)throw new Error('Chain has no computeChannel.'+method+' call.');
   await tx.signAndSend(pair);
   var deadline=Date.now()+180000;
@@ -4369,12 +4258,14 @@ async function submitChannelCallHttp(api,pair,method,channelId){
   throw new Error(method+' was submitted over HTTPS but the channel is '+
     'still open after 180s — tap Reclaim escrow to check again.');
 }
-function submitChannelCall(api,pair,method,channelId){
+function submitChannelCall(api,pair,method,channelId,tx){
   if(api&&api.hasSubscriptions===false)
-    return submitChannelCallHttp(api,pair,method,channelId);
+    return submitChannelCallHttp(api,pair,method,channelId,tx);
   return new Promise(function(resolve,reject){
-    var tx=api.tx.computeChannel&&api.tx.computeChannel[method]&&
-      api.tx.computeChannel[method](channelId);
+    if(!tx){
+      tx=api.tx.computeChannel&&api.tx.computeChannel[method]&&
+        api.tx.computeChannel[method](channelId);
+    }
     if(!tx){reject(new Error('Chain has no computeChannel.'+method+' call.'));return;}
     var done=false,unsub=null;
     var timer=setTimeout(function(){
@@ -4403,6 +4294,68 @@ function submitChannelCall(api,pair,method,channelId){
     }).then(function(u){unsub=u;if(done){try{u();}catch(e){}}})
       .catch(function(e){finish(e);});
   });
+}
+/* Quote the fee, then submit only if this wallet owns the channel and
+   the fee fits in free balance. The fee is taken from free FLOP before
+   escrow comes back, so a quote above free balance is not submitted.
+   finalize is refused unless the channel is Settling — on Open it fails
+   BadState and still burns the fee. timeout is the Open refund. */
+function reclaimSkip(reason, detail){
+  var err=new Error(detail||reason);
+  err.reclaimSkipped=true;
+  err.reclaimReason=reason;
+  return err;
+}
+async function submitReclaimCall(api,pair,channelId,address,agent,state,plan,onSigning){
+  var guard=FruitFlopPolicy.reclaimMaySubmit({
+    state:state,action:plan&&plan.action,agent:agent,wallet:address,
+    fee:0n,free:1n,eligible:!!(plan&&plan.eligible)});
+  /* fee 0 / free 1 only checks call-vs-state, ownership, and expiry.
+     The real fee is quoted next and checked again. */
+  if(!guard.submit&&guard.reason!=='ok'){
+    if(guard.reason==='wrong_call')
+      throw reclaimSkip('wrong_call',
+        'Refusing computeChannel.'+(plan&&plan.action)+' on a '+state+
+        ' channel. An Open channel past its duration is refunded with '+
+        'timeout, not finalize.');
+    if(guard.reason==='not_owner')
+      throw reclaimSkip('not_owner',
+        'On-chain agent is not this wallet, so no refund was submitted.');
+    if(guard.reason==='not_expired')
+      throw reclaimSkip('not_expired',
+        'Channel is not past its on-chain deadline, so nothing was submitted.');
+  }
+  var method=plan.action;
+  var tx=api.tx.computeChannel&&api.tx.computeChannel[method]&&
+    api.tx.computeChannel[method](channelId);
+  if(!tx)throw new Error('Chain has no computeChannel.'+method+' call.');
+  var info=await withRpcTimeout(tx.paymentInfo(address),20000);
+  var fee=BigInt(info.partialFee.toString());
+  var account=await withRpcTimeout(api.query.system.account(address),20000);
+  var free=BigInt(account.data.free.toString());
+  var priced=FruitFlopPolicy.reclaimMaySubmit({
+    state:state,action:method,agent:agent,wallet:address,
+    fee:fee,free:free,eligible:true});
+  if(!priced.submit){
+    if(priced.reason==='fee_above_free')
+      throw reclaimSkip('fee_above_free',
+        'Fee quote '+WalletCrypto.formatFlop(fee,4)+
+        ' FLOP is higher than the free balance '+
+        WalletCrypto.formatFlop(free,4)+
+        ' FLOP. The fee is charged from free FLOP before escrow returns, '+
+        'so nothing was submitted.');
+    if(priced.reason==='fee_quote_unavailable')
+      throw reclaimSkip('fee_quote_unavailable',
+        'Could not quote the refund fee, so nothing was submitted.');
+    throw reclaimSkip(priced.reason,
+      'Refund was not submitted ('+priced.reason+').');
+  }
+  farmStatus('<b>RECLAIMING ESCROW…</b> · channel '+
+    escapeHtml(shortChannelId(channelId))+
+    ' · fee '+escapeHtml(WalletCrypto.formatFlop(fee,4))+
+    ' FLOP · submitting '+escapeHtml(method)+'…');
+  if(onSigning)onSigning();
+  await submitChannelCall(api,pair,method,channelId,tx);
 }
 /* ----- reclaim scan relay -----
    The on-chain query runs server-side (/api/reclaim-scan, like the miner
@@ -4602,7 +4555,7 @@ async function submitRelayRefunds(address,eligible){
           }catch(e){}
           var plan=channelRecoveryPlan(onChain.state.type,block,openedAt,
             BigInt(onChain.sla.maxDuration.toString()),
-            ackDeadline,challengeEnd);
+            ackDeadline,challengeEnd,ackWindow);
           if(plan.done){
             forgetPendingChannel(channel.channelId);
             outcome.closed++;settled=true;break;
@@ -4616,19 +4569,18 @@ async function submitRelayRefunds(address,eligible){
             markFarmReclaimWaiting(channel.channelId);
             outcome.locked++;settled=true;break;
           }
-          farmStatus('<b>RECLAIMING ESCROW…</b> · channel '+
-            escapeHtml(shortChannelId(channel.channelId))+
-            ' · submitting '+escapeHtml(plan.action)+
-            ' refund to your wallet…');
           say('Reclaiming locked escrow back to your wallet…');
           reclaimStatus('Reclaiming escrow from channel '+
-            shortChannelId(channel.channelId)+' — submitting '+plan.action+
-            ' refund to your wallet…');
-          mayHaveSubmitted=true;
-          /* Saved before signing: leaving mid-refund still shows
-             refunded on return. Signed here, never by the server. */
-          markFarmReclaimSubmitting(channel.channelId);
-          await submitChannelCall(api,pair,plan.action,channel.channelId);
+            shortChannelId(channel.channelId)+' — quoting the '+plan.action+
+            ' fee, then signing the refund in this browser…');
+          /* The saved "submitting" mark is set only once the fee and
+             ownership checks have passed and the signature is next.
+             A skipped quote never looks like a refund in flight. */
+          await submitReclaimCall(api,pair,channel.channelId,address,
+            onChain.agent.toString(),onChain.state.type,plan,function(){
+              mayHaveSubmitted=true;
+              markFarmReclaimSubmitting(channel.channelId);
+            });
           outcome.refunded++;
           recordHistory({status:'Refunded',miner:channel.miner,
             escrow:channel.escrow,vouchers:null,
@@ -4643,6 +4595,7 @@ async function submitRelayRefunds(address,eligible){
           settled=true;
         }catch(e){
           lastErr=e;
+          if(e&&e.reclaimSkipped)break;
           if(!wallet.connected||wallet.address!==address)break;
           if(!isRetryableRpcError(e)||attempt>=2)break;
           /* Discard the dropped connection; the next attempt is a fresh
@@ -4948,7 +4901,7 @@ async function checkPendingChannelsViaRpc(address,shouldScan){
             if(channel.state.isSettling&&channel.state.asSettling.challengeEnd)
               challengeEnd=BigInt(channel.state.asSettling.challengeEnd.toString());
           }catch(e){}
-          var planForChannel=channelRecoveryPlan(state,block,openedAt,maxDuration,ackDeadline,challengeEnd);
+          var planForChannel=channelRecoveryPlan(state,block,openedAt,maxDuration,ackDeadline,challengeEnd,ackWindow);
           if(planForChannel.done){forgetPendingChannel(record.channelId);continue;}
           var histMiner=record.miner||'',histEscrow=record.escrow||'';
           try{if(channel.miner)histMiner=channel.miner.toString();}catch(e){}
@@ -4965,13 +4918,25 @@ async function checkPendingChannelsViaRpc(address,shouldScan){
               :Number(planForChannel.deadline)},
             Number(block),blockMs);
           if(planForChannel.eligible&&planForChannel.action){
-            farmStatus('<b>RECLAIMING ESCROW…</b> · channel '+escapeHtml(shortChannelId(record.channelId))+
-              ' · submitting '+escapeHtml(planForChannel.action)+' refund to your wallet…');
             say('Reclaiming locked escrow back to your wallet…');
             reclaimStatus('Reclaiming escrow from channel '+shortChannelId(record.channelId)+
-              ' — submitting '+planForChannel.action+' refund to your wallet…');
-            markFarmReclaimSubmitting(record.channelId);
-            await submitChannelCall(api,pair,planForChannel.action,record.channelId);
+              ' — quoting the '+planForChannel.action+
+              ' fee, then signing the refund in this browser…');
+            try{
+              await submitReclaimCall(api,pair,record.channelId,address,
+                channel.agent.toString(),state,planForChannel,function(){
+                  markFarmReclaimSubmitting(record.channelId);
+                });
+            }catch(skip){
+              if(!(skip&&skip.reclaimSkipped))throw skip;
+              farmStatus('<b>ESCROW REFUND NOT SUBMITTED</b> · '+
+                escapeHtml(shortChannelId(record.channelId))+' · '+
+                escapeHtml(skip.message));
+              say(skip.message);
+              reclaimStatus(skip.message);
+              locked++;
+              continue;
+            }
             refunded++;
             recordHistory({status:'Refunded',miner:histMiner,escrow:histEscrow,
               vouchers:null,channelId:record.channelId});
