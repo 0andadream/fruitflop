@@ -38,7 +38,7 @@ One wallet, two buttons. You need a Flop testnet wallet (`wallet.json`, a keysto
 
 ## The website
 
-`index.html` is the whole site: landing page plus the game, plain HTML, CSS and JavaScript, with no build step of its own. Farm and Practice each open their own full page, with their own top bar, Back button and HUD. Balance and vouchers carry over between pages.
+`index.html` is the whole site: a short landing page, the Play tab, and a History tab, in plain HTML, CSS and JavaScript, with no build step of its own. A bottom tab bar switches Home, Play, and History. Farm and Practice are modes on Play. Session history stays in `fruitflop.sessionHistory.v1` on the History tab. Balance and vouchers carry over between tabs.
 
 To open it locally:
 
