@@ -325,6 +325,23 @@ footer .pixel{color:var(--green);font-size:11px}
 .tabbar a[aria-current="page"]{color:#04140a;background:var(--green)}
 .tabbar a:focus-visible{outline:3px solid var(--lime);outline-offset:-3px}
 
+/* ---------- feedback ---------- */
+.feedback{padding:8px 0 36px}
+.feedback-box{border:3px solid var(--line);background:var(--panel);box-shadow:8px 8px 0 #000;padding:22px;min-width:0}
+.feedback-box h2{margin:0 0 10px}
+.feedback-box .sub{max-width:none}
+.feedback-box label{display:block;font-family:var(--pixel);font-size:9px;letter-spacing:1px;color:var(--dim);margin:18px 0 8px}
+.feedback-box textarea{display:block;width:100%;max-width:100%;min-height:130px;resize:vertical;
+  font:inherit;font-size:16px;line-height:1.5;color:var(--ink);background:#08170d;
+  border:2px solid var(--line);padding:12px;border-radius:0;box-shadow:inset 3px 3px 0 rgba(0,0,0,.45)}
+.feedback-box textarea:focus{outline:3px solid var(--lime);outline-offset:2px;border-color:var(--green)}
+.feedback-count{margin-top:6px;font-size:13px;color:var(--dim);text-align:right}
+.feedback-actions{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-top:14px}
+.feedback-actions .btn{width:min(100%,280px)}
+.feedback-actions .btn[aria-disabled="true"]{opacity:.45;cursor:not-allowed;pointer-events:none}
+.feedback-note{margin:14px 0 0;color:var(--muted);font-size:14.5px;line-height:1.55}
+.feedback-note strong{color:var(--ink)}
+
 /* ---------- wallet ---------- */
 .wallet-chip{font-family:var(--pixel);font-size:10px;color:var(--green);cursor:pointer;
   border:2px solid var(--green);background:var(--panel);padding:12px;min-height:44px;
@@ -637,6 +654,23 @@ footer .pixel{color:var(--green);font-size:11px}
   </section>
     </div>
   </details>
+  <section class="feedback" id="feedback" aria-labelledby="feedback-title">
+    <div class="feedback-box">
+      <h2 id="feedback-title">LEAVE <span class="g">FEEDBACK</span></h2>
+      <p class="sub">Found a bug, got an idea, or something confused you? Write it here.</p>
+      <label for="feedback-text">YOUR MESSAGE</label>
+      <textarea id="feedback-text" maxlength="1500" rows="5" placeholder="What happened, or what would make FruitFLOP better?" autocomplete="off" spellcheck="true"></textarea>
+      <div class="feedback-count" id="feedback-count" aria-live="off">0 / 1500</div>
+      <div class="feedback-actions">
+        <a class="btn" id="feedback-send" href="https://github.com/0andadream/fruitflop/issues/new" target="_blank" rel="noopener noreferrer" aria-disabled="true">SEND ON GITHUB ▶<small>opens GitHub</small></a>
+      </div>
+      <p class="feedback-note"><strong>Sending opens GitHub</strong> with your message filled in. You tap
+        <em>Submit new issue</em> there to send it, so you need a free GitHub account. It is posted
+        <strong>publicly</strong> on the FruitFLOP repo, where the builder reads it.
+        <strong>Never</strong> write a wallet file, password, recovery phrase, key, or your wallet address here.
+        FruitFLOP does not store or send what you type; nothing leaves this page until you tap Submit on GitHub.</p>
+    </div>
+  </section>
 </main>
 
 <footer>
@@ -5719,6 +5753,26 @@ checkSavedClaim('load');
    refunded, without waiting for a reconnect. */
 checkSavedFarm('load');
 requestAnimationFrame(frame);
+})();
+</script>
+<script>
+/* ---- feedback box: builds a prefilled GitHub issue link; nothing is sent or stored by FruitFLOP ---- */
+(function(){
+  var ta=document.getElementById('feedback-text'),btn=document.getElementById('feedback-send'),
+      cnt=document.getElementById('feedback-count');
+  if(!ta||!btn)return;
+  var BASE='https://github.com/0andadream/fruitflop/issues/new';
+  function sync(){
+    var msg=ta.value.trim();
+    cnt.textContent=ta.value.length+' / 1500';
+    if(!msg){btn.setAttribute('aria-disabled','true');btn.tabIndex=-1;btn.setAttribute('href',BASE);return;}
+    var first=msg.split(/\r?\n/)[0].replace(/\s+/g,' ');
+    var title='Feedback: '+(first.length>60?first.slice(0,57)+'...':first);
+    var body=msg+'\n\n---\nSent from the FruitFLOP feedback box.';
+    btn.setAttribute('href',BASE+'?title='+encodeURIComponent(title)+'&body='+encodeURIComponent(body));
+    btn.removeAttribute('aria-disabled');btn.removeAttribute('tabindex');}
+  btn.addEventListener('click',function(e){if(btn.getAttribute('aria-disabled')==='true')e.preventDefault();});
+  ta.addEventListener('input',sync);sync();
 })();
 </script>
 </body>
