@@ -72,6 +72,10 @@ Toolchain: Flop CLI 0.11.1, SDK 0.16.0, runtime 1014049, as of 2026-12-07.
 - The Flop guide: claim → spend for vouchers → reclaim → wait 24 hours → claim again.
 - `index.html`: the game, the claim loop, the wallet unlock, and the session queue, all in one file.
 
+## Feedback
+
+The Home page ends with a feedback box. It builds a prefilled GitHub issue link (`issues/new?title=...&body=...`); the visitor taps Submit on GitHub, so it needs a free GitHub account and is public. Nothing is stored or sent by FruitFLOP itself, and the box never asks for wallet files, passwords or keys. Test: `node test/browser/feedback.e2e.mjs` (see the file header).
+
 ## License
 
 MIT, see `LICENSE`.
