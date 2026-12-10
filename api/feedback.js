@@ -30,7 +30,14 @@ export const config = {
   maxDuration: 15,
 };
 
-const ALLOWED_ORIGIN = 'https://fruitflop.vercel.app';
+const ALLOWED_ORIGIN = 'https://www.fruitflop.fun';
+// Every site origin that may call this route: the custom domain (and its
+// apex, in case a browser ever reports it) plus the original Vercel domain.
+const ALLOWED_ORIGINS = [
+  'https://www.fruitflop.fun',
+  'https://fruitflop.fun',
+  'https://fruitflop.vercel.app',
+];
 const DEFAULT_REPO = '0andadream/fruitflop';
 const MAX_MESSAGE = 1500;
 const MAX_BODY_BYTES = 8192;
@@ -46,7 +53,7 @@ const hits = new Map();
 function corsOrigin(req) {
   const origin = req.headers.origin;
   if (!origin) return ALLOWED_ORIGIN; // non-browser caller; CORS does not apply
-  if (origin === ALLOWED_ORIGIN) return origin;
+  if (ALLOWED_ORIGINS.includes(origin)) return origin;
   try {
     const url = new URL(origin);
     // Same-host request (a Vercel preview deployment calling itself).

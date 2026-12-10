@@ -30,7 +30,7 @@
 // the same way /api/claim-status re-checks a saved claim.
 //
 // It is deliberately not an open proxy:
-//   - CORS only for https://fruitflop.vercel.app (plus same-host
+//   - CORS only for https://www.fruitflop.fun, https://fruitflop.fun and https://fruitflop.vercel.app (plus same-host
 //     requests, so Vercel preview deployments work with their own relay).
 //   - POST only, one public SS58 address (network prefix 42, checksum
 //     verified), one public channel id, and the public tracker fields
@@ -50,7 +50,14 @@ export const config = {
   maxDuration: 60,
 };
 
-const ALLOWED_ORIGIN = 'https://fruitflop.vercel.app';
+const ALLOWED_ORIGIN = 'https://www.fruitflop.fun';
+// Every site origin that may call this route: the custom domain (and its
+// apex, in case a browser ever reports it) plus the original Vercel domain.
+const ALLOWED_ORIGINS = [
+  'https://www.fruitflop.fun',
+  'https://fruitflop.fun',
+  'https://fruitflop.vercel.app',
+];
 const DEFAULT_RPC_URL = 'https://testnet.flop.network';
 const DEFAULT_LOOKUP_URL = 'https://live.138-201-203-184.sslip.io/api/lookup';
 // Pinned Flop testnet genesis; a different chain's answer is never trusted.
@@ -83,7 +90,7 @@ const LOOKUP_TIMEOUT_MS = 8000;
 function corsOrigin(req) {
   const origin = req.headers.origin;
   if (!origin) return ALLOWED_ORIGIN; // non-browser caller; CORS does not apply
-  if (origin === ALLOWED_ORIGIN) return origin;
+  if (ALLOWED_ORIGINS.includes(origin)) return origin;
   try {
     const url = new URL(origin);
     // Same-host request (production or a preview deployment using its own
