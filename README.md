@@ -99,7 +99,7 @@ The session is signed in the browser and the channel opens on Flop testnet. Mine
 
 - **Browser faucet claims do not reach the faucet yet.** The retry rules match the CLI, but the faucet does not answer the browser's permission check on `POST /v1/testnet/agent-claims`, so the browser reports "Failed to fetch" and the retries never arrive. The CLI is not affected. Sending claims through this site's server would make the faucet see the server's IP instead of the phone's, so that is not used.
 - **History stays on the device that farmed.** It is saved in that browser, not on the wallet, so another phone that connects the same wallet does not see it.
-- **The claim loop only runs while the page is open.**
+- **The claim loop only runs while the page is open.** A saved claim the faucet never confirmed as queued (no receipt) is checked against the balance once and then cleared, so a stuck CLAIM PENDING banner does not come back. A claim with a real faucet receipt stays pending until its outcome is known.
 - **A miner can reject a session.** If the miner does not answer, the channel can stay Open until it can be refunded.
 - **The faucet can refuse a claim.** A cooldown means that wallet or IP must wait. `agent_spend_missing` means the refill needs finalized inference spend since the last grant.
 - **The ready-miner directory is community infrastructure, not official Flop.**

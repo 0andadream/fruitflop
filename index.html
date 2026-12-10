@@ -610,7 +610,9 @@ footer .pixel{color:var(--green);font-size:11px}
         on a grant, on <code>ip_cooldown</code>, on <code>agent_spend_missing</code>,
         and on a bad password. It does not hammer. If you close the page, tap Claim
         Faucet again: an unknown outcome is re-checked on the same nonce, so it
-        cannot pay twice. Your key and password never leave this phone. A receipt
+        cannot pay twice. A claim the faucet never confirmed as queued is not
+        kept pending: it is checked against your balance once and then cleared,
+        so the pending banner does not stay on screen. Your key and password never leave this phone. A receipt
         from an older queued claim is still checked when you come back.</p>
     </details>
     <details>
@@ -2613,6 +2615,42 @@ function setClaimTracker(tracker){
   persistClaimTracker();
   return claimTracker;
 }
+/* A pending claim only stays on screen while the faucet really has it: a
+   receipt from the faucet's queue. A saved claim with no receipt (the
+   request failed, timed out, or was blocked before it got an answer) can
+   not be confirmed as queued, so after a short grace it is cleared. The
+   balance is checked first, so a grant that did land is still reported. */
+var CLAIM_UNCONFIRMED_GRACE_MS=2*60*1000;
+var claimRecheckTimer=null;
+function claimHasNoReceipt(t){return !!t&&t.status==='pending'&&!t.receipt;}
+function claimNotConfirmedStale(t){
+  return claimHasNoReceipt(t)&&Date.now()-t.updatedAt>=CLAIM_UNCONFIRMED_GRACE_MS;}
+function dropUnconfirmedClaim(){
+  return updateClaimTracker({status:'failed',phase:'not_confirmed',
+    reason:'not_confirmed',error:'',receipt:null,retryAfterSeconds:null});}
+function scheduleClaimRecheck(t){
+  if(claimRecheckTimer){clearTimeout(claimRecheckTimer);claimRecheckTimer=null;}
+  if(!claimHasNoReceipt(t))return;
+  var ms=Math.max(1000,CLAIM_UNCONFIRMED_GRACE_MS-(Date.now()-t.updatedAt)+500);
+  claimRecheckTimer=setTimeout(function(){
+    claimRecheckTimer=null;checkSavedClaim('timer');},ms);}
+/* One last look at a claim that has no confirmed queue entry: the server
+   check reads the live balance (and the receipt, if one is still saved).
+   A grant, failure or cooldown is recorded as usual. Anything still
+   pending without a receipt, or with a receipt the faucet no longer
+   recognises, is cleared as not confirmed. A saved receipt the faucet just
+   cannot be reached about stays pending. Returns the tracker. */
+async function settleUnconfirmedClaim(tracker){
+  var result=null;
+  try{result=await fetchClaimStatus(tracker);}catch(e){result=null;}
+  var t=claimTracker;
+  if(!t||t.nonce!==tracker.nonce)return t;
+  if(result)t=recordClaimStatusResult(t,result);
+  var rejected=!!result&&result.status==='unknown'&&
+    result.reason==='receipt_rejected';
+  if(t.status==='pending'&&(!t.receipt||rejected))t=dropUnconfirmedClaim();
+  return t;
+}
 function claimReasonText(reason){
   if(reason==='agent_spend_missing')
     return 'refill needs finalized inference spend since the last grant — farm first';
@@ -2620,6 +2658,8 @@ function claimReasonText(reason){
   if(reason==='faucet_busy')return 'the faucet queue was busy and nothing was paid';
   if(reason==='low_balance')return 'the faucet is out of funds until a refill';
   if(reason==='signing_held')return 'faucet signing is held right now';
+  if(reason==='not_confirmed')
+    return 'the faucet never confirmed it and no grant reached this wallet';
   return reason?reason.replace(/_/g,' '):'';
 }
 function claimStatusText(t){
@@ -2634,6 +2674,12 @@ function claimStatusText(t){
       (t.nextEligibleAt?'. Next claim after '+
         new Date(t.nextEligibleAt).toLocaleString()+'.':'. Come back in 24 hours.'),
     count:'COOLDOWN'};
+  if(t.status==='failed'&&t.reason==='not_confirmed')return {
+    title:'CLAIM NOT CONFIRMED',
+    detail:'The faucet never confirmed this claim · submitted '+when+' · nonce '+
+      t.nonce+'. It was not queued and no grant reached this wallet, so it was '+
+      'cleared. Tap CLAIM FAUCET to try again.',
+    count:'CLEARED'};
   if(t.status==='failed')return {title:'CLAIM FAILED',
     detail:'Claim failed · submitted '+when+' · nonce '+t.nonce+
       (claimReasonText(t.reason)?' · '+claimReasonText(t.reason):'')+
@@ -2667,6 +2713,7 @@ function renderSavedClaimBanner(){
      seconds after it happens (claimResultVisibleUntil), then hidden. */
   var showingNow=t&&claimStatusIsTerminal(t.status)&&Date.now()<claimResultVisibleUntil;
   if(!t||(claimStatusIsTerminal(t.status)&&!showingNow)||
+     (claimNotConfirmedStale(t)&&!claiming)||
      (wallet.connected&&wallet.address!==t.address)){
     savedClaimBanner.hidden=true;savedClaimBanner.textContent='';return;}
   var text=claimStatusText(t);
@@ -2812,6 +2859,8 @@ function showSavedClaim(tracker){
     else if(tracker.status==='cooldown'&&tracker.nextEligibleAt)
       short+=' Next claim after '+new Date(tracker.nextEligibleAt).toLocaleString()+'.';
     else if(tracker.status==='cooldown')short+=' Come back in 24 hours.';
+    else if(tracker.reason==='not_confirmed')
+      short+=' The faucet never confirmed it, so nothing is waiting. Tap CLAIM FAUCET to try again.';
     else short+=' Nothing was paid.';
     say(short);
   }else say(text.title.charAt(0)+text.title.slice(1).toLowerCase()+': '+text.detail);
@@ -2821,6 +2870,9 @@ var claimCheckPromise=null;
 function checkSavedClaim(reason){
   if(claimCheckPromise)return claimCheckPromise;
   claimCheckPromise=(async function(){
+    /* Yield first so the early returns below cannot run their finally before
+       claimCheckPromise is assigned (that left it set forever). */
+    await null;
     try{
       var tracker=claimTracker;
       if(!tracker||claiming)return;
@@ -2845,14 +2897,40 @@ function checkSavedClaim(reason){
         if(wallet.connected)refreshBalance(true);
         return;
       }
-      if(tracker.phase==='submitting')
-        tracker=updateClaimTracker({phase:'unknown'});
+      if(claimHasNoReceipt(tracker)){
+        /* No receipt: the faucet never confirmed this claim as queued. Give
+           a request that may still be in flight a short grace, then check
+           the balance once and clear it. */
+        if(!claimNotConfirmedStale(tracker)){
+          renderSavedClaimBanner();
+          scheduleClaimRecheck(tracker);
+          return;
+        }
+        tracker=await settleUnconfirmedClaim(tracker);
+        if(claiming||!tracker)return;
+        if(tracker.status==='failed'&&tracker.reason==='not_confirmed'){
+          hideClaimLive();
+          say('An earlier claim was never confirmed by the faucet, so it was '+
+            'cleared. Tap CLAIM FAUCET to try again.');
+          renderSavedClaimBanner();
+        }else showSavedClaim(tracker);
+        if(wallet.connected)refreshBalance(true);
+        return;
+      }
       showSavedClaim(tracker);
       var result=await fetchClaimStatus(tracker);
       if(claiming||!claimTracker||claimTracker.nonce!==tracker.nonce)return;
       if(result){
         tracker=recordClaimStatusResult(tracker,result);
-        showSavedClaim(tracker);
+        if(tracker.status==='pending'&&result.status==='unknown'&&
+           result.reason==='receipt_rejected'){
+          /* The faucet no longer recognises this receipt: not queued. */
+          tracker=dropUnconfirmedClaim();
+          hideClaimLive();
+          say('An earlier claim receipt is no longer known to the faucet, so '+
+            'it was cleared. Tap CLAIM FAUCET to try again.');
+          renderSavedClaimBanner();
+        }else showSavedClaim(tracker);
       }
       if(wallet.connected)refreshBalance(true);
     }catch(e){/* saved status stays as-is; the next check retries */}
@@ -3480,6 +3558,13 @@ async function claimFaucet(){
     stopClaimTick();
     var existing=(claimTracker&&claimTracker.address===address)
       ?cleanClaimTracker(claimTracker):null;
+    if(existing&&claimNotConfirmedStale(existing)){
+      /* An old unconfirmed claim: settle it (a grant that landed is still
+         reported) instead of re-checking it forever. */
+      existing=await settleUnconfirmedClaim(existing);
+      if(existing&&existing.status==='landed'){
+        tracker=existing;finishLanded();return;}
+    }
     if(existing&&existing.status==='cooldown'&&existing.nextEligibleAt&&
        Date.parse(existing.nextEligibleAt)>Date.now()){
       tracker=existing;finishSaved();return;
@@ -3651,13 +3736,19 @@ async function claimFaucet(){
           pipCurrent:reconcilingUnknown?unknownAttempt:0};});
       continue;
     }
-    if(tracker&&tracker.status==='pending'&&
-       (tracker.phase==='unknown'||tracker.phase==='queued'||
-        tracker.phase==='receipt_rejected')){
+    if(claimHasNoReceipt(tracker)&&
+       (tracker.phase==='unknown'||tracker.phase==='receipt_rejected')){
+      /* Stopped while the faucet had not confirmed anything: nothing is
+         queued, so do not leave a pending banner behind. */
+      tracker=await settleUnconfirmedClaim(tracker);
       finishSaved();
-      say('Stopped watching. The claim outcome is still unconfirmed and '+
-        'saved on this phone — come back to check, and do not start a new '+
-        'claim for it.');
+      if(tracker&&tracker.status==='failed'&&tracker.reason==='not_confirmed')
+        say('Claim stopped. The faucet never confirmed it, so nothing is '+
+          'waiting. Tap CLAIM FAUCET to try again.');
+    }else if(tracker&&tracker.status==='pending'&&tracker.phase==='queued'){
+      finishSaved();
+      say('Stopped watching. The claim is queued at the faucet and saved on '+
+        'this phone — come back to check whether it landed.');
     }else{
       if(tracker&&tracker.status==='pending')
         tracker=updateClaimTracker({status:'failed',
@@ -3670,9 +3761,11 @@ async function claimFaucet(){
   }catch(e){
     if(!tracker&&claimTracker&&claimTracker.address===address)
       tracker=claimTracker;
-    if(tracker&&tracker.status==='pending'&&
-       (tracker.phase==='unknown'||tracker.phase==='queued'||
-        tracker.phase==='receipt_rejected')){
+    if(claimHasNoReceipt(tracker)&&
+       (tracker.phase==='unknown'||tracker.phase==='receipt_rejected')){
+      try{tracker=await settleUnconfirmedClaim(tracker);}catch(e2){}
+      finishSaved();
+    }else if(tracker&&tracker.status==='pending'&&tracker.phase==='queued'){
       finishSaved();
     }else hideClaimLive();
     say('Claim failed: '+(e&&e.message?e.message:String(e)));
