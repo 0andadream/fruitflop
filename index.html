@@ -885,6 +885,7 @@ footer .pixel{color:var(--green);font-size:11px}
 </div>
 
 <script src="lib/farm-policy.js"></script>
+<script src="lib/farm-prompts.js"></script>
 <script>
 (function(){
 "use strict";
@@ -2246,7 +2247,20 @@ if (lastKnown && !wallet.connected)
    extrinsics go out. */
 var FLOP_ONE = 1000000000000000000n;
 var FARM_MODEL = 'qwen/qwen3-8b';
-var FARM_PROMPT = 'Reply with the word OK and nothing else.';
+/* Farm prompts live in lib/farm-prompts.js: each session sends one longer
+   prompt picked at random, none repeated until the whole pool is used (the
+   used set is kept in localStorage). runDirectSession is one turn only. */
+var FARM_PROMPTS_KEY = 'fruitflop.farmPrompts.v1';
+var farmPromptMemory = null;
+function nextFarmPrompt(){
+  var P=window.FruitFlopPrompts,state=farmPromptMemory;
+  try{var raw=localStorage.getItem(FARM_PROMPTS_KEY);
+    if(raw)state=JSON.parse(raw);}catch(e){}
+  var pick=P.pickNext(P.MAIN_PROMPTS.length,state);
+  farmPromptMemory=pick.state;
+  try{localStorage.setItem(FARM_PROMPTS_KEY,JSON.stringify(pick.state));}catch(e){}
+  return P.MAIN_PROMPTS[pick.index];
+}
 var PICK_URL = 'https://live.138-201-203-184.sslip.io/pick';
 var LOOKUP_URL = 'https://live.138-201-203-184.sslip.io/api/lookup';
 var SESSION_RPC = 'wss://38-9-98-155.sslip.io';
@@ -5636,11 +5650,13 @@ async function runOneSession(){
        the session pathname still verify at the miner. Native fetch is
        restored as soon as the session ends, settled or not. */
     var restoreFetch=installMinerRelayFetch(pick);
+    var farmPrompt=nextFarmPrompt();
     var result;
     try{
       result=await sdk.runDirectSession({
         api:api,signer:pair,miner:pick.miner,model:pick.model,
-        prompt:FARM_PROMPT,maxTokens:32,maxDurationSeconds:1200,
+        prompt:farmPrompt,maxTokens:window.FruitFlopPrompts.FARM_MAX_TOKENS,
+        maxDurationSeconds:1200,
         maxFlop:pick.escrowRaw,via:'force',endpoint:pick.endpoint,
         onPrepared:function(intent){
           /* Track the channel before the open is submitted, so a refresh or
@@ -5678,7 +5694,8 @@ async function runOneSession(){
       ' verified turn · voucher earned.');
     farmStatus('<b>SETTLED'+(cooperative?' COOPERATIVELY':'')+'</b> · miner '+
       escapeHtml(shortAddress(pick.miner))+' · '+escapeHtml(pick.escrowText)+
-      ' FLOP escrow · reply “'+escapeHtml(result.reply||'')+'” · '+
+      ' FLOP escrow · reply “'+escapeHtml(String(result.reply||'').slice(0,60))+
+      (String(result.reply||'').length>60?'…':'')+'” · '+
       turns+' verified turn · voucher earned'+(result.settleTx?' · <span class="tx">'+
       escapeHtml(result.settleTx.slice(0,18))+'…</span>':''));
     recordHistory({status:'Settled',miner:pick.miner,
