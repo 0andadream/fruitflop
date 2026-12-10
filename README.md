@@ -2,7 +2,7 @@
 
 ## Play now
 
-**Live site: https://www.fruitflop.fun/** (`fruitflop.fun` redirects there; the original https://fruitflop.vercel.app keeps working).
+**Live site: https://www.fruitflop.fun/** (`fruitflop.fun` redirects there).
 
 **Slice fruit. Farm Flop. No airdrop promised.** FruitFLOP is a pixel-arcade game for farming Flop testnet inference. You claim the faucet from your own phone, slice fruit to run inference sessions, dodge bombs, and earn vouchers. Keep using the network.
 
@@ -106,7 +106,7 @@ CHROME=/usr/bin/google-chrome node test/browser/logo-domain.e2e.mjs
 
 ## Domains and logo
 
-- The site is served from https://www.fruitflop.fun/ and https://fruitflop.vercel.app. Every `/api/*` route allows both origins (and the apex `https://fruitflop.fun`) in its CORS check, plus same-host requests so preview deployments still work. `test/cors-origins.test.mjs` covers this.
+- The site is served from https://www.fruitflop.fun/. Every `/api/*` route allows this origin (and the apex `https://fruitflop.fun`) in its CORS check, plus same-host requests so preview deployments still work. `test/cors-origins.test.mjs` covers this.
 - The page calls the relay on its own origin (`minerRelayBase()` in `index.html`) on `*.vercel.app`, `www.fruitflop.fun` and `fruitflop.fun`; anywhere else it falls back to `https://www.fruitflop.fun`.
 - Logo: a pixel apple sliced in two, drawn on an 18x18 grid in the game's palette. `assets/make-logo.py` regenerates `assets/logo.svg` (favicon and header logo), `favicon-32.png`, `apple-touch-icon.png`, `icon-192.png`, `icon-512.png` and `logo-preview.png`.
 
