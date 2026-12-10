@@ -338,7 +338,12 @@ footer .pixel{color:var(--green);font-size:11px}
 .feedback-count{margin-top:6px;font-size:13px;color:var(--dim);text-align:right}
 .feedback-actions{display:flex;gap:14px;align-items:center;flex-wrap:wrap;margin-top:14px}
 .feedback-actions .btn{width:min(100%,280px)}
-.feedback-actions .btn[aria-disabled="true"]{opacity:.45;cursor:not-allowed;pointer-events:none}
+.feedback-actions .btn:disabled{opacity:.45;cursor:not-allowed}
+.feedback-hp{position:absolute;left:-10000px;top:auto;width:1px;height:1px;overflow:hidden}
+.feedback-status{margin:14px 0 0;padding:10px 12px;border:2px solid var(--line);font-size:14.5px;line-height:1.5;overflow-wrap:anywhere}
+.feedback-status[hidden]{display:none}
+.feedback-status.ok{border-color:var(--green);color:var(--green)}
+.feedback-status.err{border-color:var(--amber);color:var(--amber)}
 .feedback-note{margin:14px 0 0;color:var(--muted);font-size:14.5px;line-height:1.55}
 .feedback-note strong{color:var(--ink)}
 
@@ -661,14 +666,15 @@ footer .pixel{color:var(--green);font-size:11px}
       <label for="feedback-text">YOUR MESSAGE</label>
       <textarea id="feedback-text" maxlength="1500" rows="5" placeholder="What happened, or what would make FruitFLOP better?" autocomplete="off" spellcheck="true"></textarea>
       <div class="feedback-count" id="feedback-count" aria-live="off">0 / 1500</div>
+      <div class="feedback-hp" aria-hidden="true"><label for="feedback-website">Leave this empty</label><input type="text" id="feedback-website" name="website" tabindex="-1" autocomplete="off"></div>
       <div class="feedback-actions">
-        <a class="btn" id="feedback-send" href="https://github.com/0andadream/fruitflop/issues/new" target="_blank" rel="noopener noreferrer" aria-disabled="true">SEND ON GITHUB ▶<small>opens GitHub</small></a>
+        <button type="button" class="btn" id="feedback-send" disabled>SEND FEEDBACK ▶<small>no sign-in needed</small></button>
       </div>
-      <p class="feedback-note"><strong>Sending opens GitHub</strong> with your message filled in. You tap
-        <em>Submit new issue</em> there to send it, so you need a free GitHub account. It is posted
-        <strong>publicly</strong> on the FruitFLOP repo, where the builder reads it.
+      <p class="feedback-status" id="feedback-status" role="status" aria-live="polite" hidden></p>
+      <p class="feedback-note"><strong>No account needed.</strong> Tap send and your message goes straight to the builder.
+        It is filed as a <strong>public</strong> note on the FruitFLOP project, so anyone can read it.
         <strong>Never</strong> write a wallet file, password, recovery phrase, key, or your wallet address here.
-        FruitFLOP does not store or send what you type; nothing leaves this page until you tap Submit on GitHub.</p>
+        Your message is sent to FruitFLOP's server to be filed; FruitFLOP does not keep it anywhere else.</p>
     </div>
   </section>
 </main>
@@ -5756,23 +5762,39 @@ requestAnimationFrame(frame);
 })();
 </script>
 <script>
-/* ---- feedback box: builds a prefilled GitHub issue link; nothing is sent or stored by FruitFLOP ---- */
+/* ---- feedback box: posts the message to /api/feedback, which files it as a GitHub issue server-side ---- */
 (function(){
   var ta=document.getElementById('feedback-text'),btn=document.getElementById('feedback-send'),
-      cnt=document.getElementById('feedback-count');
+      cnt=document.getElementById('feedback-count'),st=document.getElementById('feedback-status'),
+      hp=document.getElementById('feedback-website');
   if(!ta||!btn)return;
-  var BASE='https://github.com/0andadream/fruitflop/issues/new';
+  var busy=false;
+  function show(kind,text){st.hidden=!text;st.className='feedback-status'+(kind?' '+kind:'');st.textContent=text||'';}
   function sync(){
-    var msg=ta.value.trim();
     cnt.textContent=ta.value.length+' / 1500';
-    if(!msg){btn.setAttribute('aria-disabled','true');btn.tabIndex=-1;btn.setAttribute('href',BASE);return;}
-    var first=msg.split(/\r?\n/)[0].replace(/\s+/g,' ');
-    var title='Feedback: '+(first.length>60?first.slice(0,57)+'...':first);
-    var body=msg+'\n\n---\nSent from the FruitFLOP feedback box.';
-    btn.setAttribute('href',BASE+'?title='+encodeURIComponent(title)+'&body='+encodeURIComponent(body));
-    btn.removeAttribute('aria-disabled');btn.removeAttribute('tabindex');}
-  btn.addEventListener('click',function(e){if(btn.getAttribute('aria-disabled')==='true')e.preventDefault();});
-  ta.addEventListener('input',sync);sync();
+    btn.disabled=busy||!ta.value.trim();}
+  var MSG={
+    empty_message:'Write a message first.',
+    message_too_long:'That message is too long. Keep it under 1500 characters.',
+    looks_sensitive:'That looks like a wallet address, key, recovery phrase or wallet file. Please remove it and send again. Nothing was sent.',
+    rate_limited:'You have sent a few messages already. Please wait a few minutes and try again.',
+    not_configured:'Feedback sending is not switched on yet, so your message was NOT sent. Please try again later.',
+    upstream_failed:'Could not send your message right now. It was NOT sent. Your text is still here, so try again in a minute.'};
+  function send(){
+    var msg=ta.value.trim();
+    if(busy||!msg)return;
+    busy=true;sync();btn.firstChild.nodeValue='SENDING...';show('','Sending...');
+    var done=function(){busy=false;btn.firstChild.nodeValue='SEND FEEDBACK \u25B6';sync();};
+    fetch('/api/feedback',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json'},
+      body:JSON.stringify({message:msg,website:hp?hp.value:''})})
+    .then(function(r){return r.json().catch(function(){return null;}).then(function(d){return{status:r.status,data:d};});})
+    .then(function(x){
+      if(x.data&&x.data.ok){ta.value='';show('ok','Thanks! Your feedback was sent.');}
+      else{var code=x.data&&x.data.error;show('err',MSG[code]||'Could not send your message right now. It was NOT sent. Your text is still here, so try again in a minute.');}
+      done();})
+    .catch(function(){show('err','Could not reach FruitFLOP, so your message was NOT sent. Check your connection and try again. Your text is still here.');done();});}
+  btn.addEventListener('click',send);
+  ta.addEventListener('input',function(){if(st.className.indexOf('ok')>-1)show('','');sync();});sync();
 })();
 </script>
 </body>
