@@ -281,6 +281,8 @@ canvas#game{position:absolute;inset:0;display:block;width:100%;height:100%;touch
 .history-channel{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;
   gap:12px;flex-wrap:wrap}
 .history-channel .chan-text{min-width:0}
+.history-reason{grid-column:1/-1;min-width:0}
+.history-reason .val{font-size:14px;font-weight:600;color:var(--ink);line-height:1.35}
 .history-copy{font-family:var(--pixel);font-size:9px;cursor:pointer;color:var(--green);
   background:var(--panel2);border:2px solid var(--line);padding:10px 12px;min-height:38px;
   box-shadow:3px 3px 0 #000}
@@ -3866,6 +3868,20 @@ var HISTORY_MAX=100;
 var historyListEl=document.getElementById('history-list');
 var historyEmptyEl=document.getElementById('history-empty');
 var historyClearBtn=document.getElementById('history-clear');
+/* Why a session failed, saved on the History entry (entries saved before
+   this field existed simply have none). Plain text, capped, and stripped
+   of anything that looks like an address, tx hash or channel id. */
+var HISTORY_REASON_MAX=220;
+function cleanHistoryReason(text){
+  if(typeof text!=='string'||!text)return '';
+  var t=text.replace(/[\u0000-\u001f\u007f]+/g,' ')
+    .replace(/0x[0-9a-fA-F]{16,}/g,'[id]')
+    .replace(/\b[0-9a-fA-F]{32,}\b/g,'[id]')
+    .replace(/\b[1-9A-HJ-NP-Za-km-z]{32,64}\b/g,'[address]')
+    .replace(/\s+/g,' ').trim();
+  if(t.length>HISTORY_REASON_MAX)t=t.slice(0,HISTORY_REASON_MAX-1)+'…';
+  return t;
+}
 function cleanHistoryEntry(r){
   if(!r||HISTORY_STATUSES.indexOf(r.status)<0)return null;
   var at=Number(r.at);
@@ -3878,8 +3894,11 @@ function cleanHistoryEntry(r){
     ?Math.round(Number(r.vouchers)*1000000)/1000000:null;
   var channelId=/^0x[0-9a-fA-F]{64}$/.test(String(r.channelId||''))
     ?String(r.channelId).toLowerCase():'';
-  return {at:at,status:r.status,miner:miner,escrow:escrow,
+  var reason=cleanHistoryReason(r.reason);
+  var out={at:at,status:r.status,miner:miner,escrow:escrow,
     vouchers:vouchers,channelId:channelId};
+  if(reason)out.reason=reason;
+  return out;
 }
 function loadHistory(){
   try{
@@ -3938,6 +3957,10 @@ function renderHistory(){
           escapeHtml(voucherText)+'</span></div>'+
         '<div class="history-channel"><div class="chan-text">'+
           '<label>CHANNEL ID</label>'+channelHtml+'</div>'+copyHtml+'</div>'+
+        (entry.reason
+          ?'<div class="history-reason"><label>REASON</label><span class="val">'+
+            escapeHtml(entry.reason)+'</span></div>'
+          :'')+
       '</div></li>';
   }).join('');
 }
@@ -3963,6 +3986,9 @@ function recordHistory(entry){
       if(clean.miner)existing.miner=clean.miner;
       if(clean.escrow!=='0')existing.escrow=clean.escrow;
       if(clean.vouchers!==null)existing.vouchers=clean.vouchers;
+      if(clean.reason)existing.reason=clean.reason;
+      else if(existing.status==='Settled'||existing.status==='Refunded')
+        delete existing.reason;
       historyEntries.sort(function(a,b){return b.at-a.at;});
       saveHistory();renderHistory();return;
     }
@@ -4256,10 +4282,9 @@ function installMinerRelayFetch(pick){
    reach the miner and expose that challenge to this browser. Any HTTP
    response carrying the challenge (even the miner's 401) proves a signed
    session can start; anything else refuses the session before escrow. */
-async function probeMinerEndpoint(pick,fetchImpl){
-  var doFetch=fetchImpl||makeMinerRelayFetch(pick,fetch.bind(window));
+async function probeMinerEndpointOnce(pick,doFetch){
   var ctrl=('AbortController' in window)?new AbortController():null;
-  var timer=ctrl?setTimeout(function(){ctrl.abort();},15000):null;
+  var timer=ctrl?setTimeout(function(){ctrl.abort();},20000):null;
   var res;
   try{
     res=await doFetch(pick.endpoint+'/session/info',{
@@ -4269,25 +4294,60 @@ async function probeMinerEndpoint(pick,fetchImpl){
         'x-flop-timestamp':'0','x-flop-nonce':'probe',
         'x-flop-challenge':'probe','x-flop-signature':'probe'}});
   }catch(e){
-    var blocked=new Error('Miner endpoint is not reachable via the relay, '+
-      'so it cannot answer a session from this browser. '+
-      'Nothing was escrowed — no FLOP spent. Slice again later, or use Practice.');
-    blocked.noEscrow=true;
+    var aborted=!!(e&&e.name==='AbortError');
+    var blocked=new Error(aborted
+      ?'Miner check timed out after 20s via the relay (miner busy or offline).'
+      :'Miner endpoint is not reachable via the relay (network error).');
+    blocked.noEscrow=true;blocked.stage='probe';blocked.retryable=true;
     throw blocked;
   }finally{if(timer)clearTimeout(timer);}
   var challenge=null;
   try{challenge=res.headers&&res.headers.get('x-flop-session-challenge');}catch(e){}
   var status=res.status;
+  var relayError='';
+  if(!challenge&&res.headers&&/json/i.test(res.headers.get('content-type')||'')){
+    try{var body=await res.clone().json();
+      if(body&&body.relay===true&&typeof body.error==='string')relayError=body.error;}
+    catch(e){}
+  }
   try{if(res.body&&res.body.cancel)res.body.cancel();}catch(e){}
-  if(!challenge){
-    var detail=status===404||status===405
-      ?'The miner relay is not available on this deployment, so Farm cannot '+
-       'reach a miner from here. Open fruitflop.vercel.app to farm.'
-      :'Miner endpoint did not expose its session challenge via the relay, '+
-       'so a signed session cannot start here.';
-    var noChallenge=new Error(detail+' Nothing was escrowed — no FLOP spent.');
-    noChallenge.noEscrow=true;
-    throw noChallenge;
+  if(challenge)return;
+  var detail;
+  if(relayError==='target_not_allowed')
+    detail='The relay refused this miner endpoint (not an allowed miner host).';
+  else if(relayError==='miner_unreachable_via_relay')
+    detail='The relay could not reach the miner (HTTP '+status+').';
+  else if(relayError==='origin_not_allowed')
+    detail='The relay refused this page\'s origin. Open fruitflop.vercel.app to farm.';
+  else if((status===404||status===405)&&!relayError)
+    detail='The miner relay is not available on this deployment, so Farm cannot '+
+      'reach a miner from here. Open fruitflop.vercel.app to farm.';
+  else if(status>=500)
+    detail='Miner answered HTTP '+status+' via the relay (offline or restarting).';
+  else
+    detail='Miner answered HTTP '+status+' via the relay without its session '+
+      'challenge, so a signed session cannot start.';
+  var noChallenge=new Error(detail);
+  noChallenge.noEscrow=true;noChallenge.stage='probe';
+  noChallenge.retryable=status>=500||relayError==='miner_unreachable_via_relay';
+  throw noChallenge;
+}
+/* Pre-escrow probe, via the relay: the SDK talks to the miner with signed
+   x-flop-* headers and reads x-flop-session-challenge, so the relay must
+   reach the miner and expose that challenge to this browser. Any HTTP
+   response carrying the challenge (even the miner's 401) proves a signed
+   session can start; anything else refuses the session before escrow.
+   A timeout / network error / 5xx is retried once after a short pause,
+   because a busy miner or a cold relay can miss one check. */
+async function probeMinerEndpoint(pick,fetchImpl,opts){
+  var doFetch=fetchImpl||makeMinerRelayFetch(pick,fetch.bind(window));
+  var tries=(opts&&opts.tries)||2;
+  for(var attempt=1;;attempt++){
+    try{return await probeMinerEndpointOnce(pick,doFetch);}
+    catch(e){
+      if(!e.retryable||attempt>=tries)throw e;
+      await sleep((opts&&opts.pauseMs!=null)?opts.pauseMs:3000);
+    }
   }
 }
 function scheduleReclaimCheck(ms){
@@ -5094,6 +5154,14 @@ function minerInCooldown(miner){
   return !!(failedMiners[miner]&&
     Date.now()-failedMiners[miner]<45*60*1000);
 }
+/* A miner whose session failed before any escrow (probe, SDK checks) is
+   skipped for a few minutes when another ready miner is offered, but is
+   still used as a last resort, so a retry is never blocked outright. */
+var notStartedMiners={};
+function minerRecentlyNotStarted(miner){
+  return !!(notStartedMiners[miner]&&
+    Date.now()-notStartedMiners[miner]<10*60*1000);
+}
 function minerCooldownError(){
   var cooldown=new Error('Pick returned a miner that just failed (45-min cooldown). Slice again shortly for a fresh pick. Nothing was escrowed.');
   cooldown.noEscrow=true;return cooldown;
@@ -5142,7 +5210,8 @@ async function pickMiner(opts){
          back to the deprioritised miner already in hand, if any. */
       break;
     }
-    if(DEPRIORITISED_MINERS[candidate.miner]){
+    if(DEPRIORITISED_MINERS[candidate.miner]||
+       minerRecentlyNotStarted(candidate.miner)){
       if(!fallback)fallback=candidate;
       continue;
     }
@@ -5281,16 +5350,29 @@ async function sessionApi(){
   throw new Error('Could not reach Flop testnet RPC to farm'+
     (lastErr&&lastErr.message?' ('+lastErr.message+')':'')+'. Nothing was escrowed.');
 }
+/* Short, human reason for a failed session, saved on its History entry. */
+var SESSION_STAGE_LABELS={pick:'Miner pick',balance:'Balance check',
+  probe:'Miner check',sdk:'SDK load',wallet:'Wallet key',
+  rpc:'Testnet RPC',prepare:'Session setup',session:'Session'};
+function sessionFailureReason(e,stage){
+  var msg=e&&e.message?String(e.message):String(e||'Unknown error');
+  msg=msg.split('\nFailed HTTP Request:')[0]
+    .replace(/\s*Nothing was escrowed[^.]*\.?/gi,'')
+    .replace(/\s*Slice again later, or use Practice\.?/gi,'').trim();
+  var label=SESSION_STAGE_LABELS[(e&&e.stage)||stage]||'';
+  return cleanHistoryReason((label?label+': ':'')+(msg||'Unknown error'));
+}
 async function runOneSession(){
   farmStatus('<b>PICKING A READY MINER…</b> fresh pick for this session');
   var pick;
   try{pick=await pickMiner();}
   catch(e){
+    if(e&&typeof e==='object'){e.noEscrow=true;e.stage=e.stage||'pick';}
     recordHistory({status:'Failed',miner:'',escrow:'0',
-      vouchers:null,channelId:''});
+      vouchers:null,channelId:'',reason:sessionFailureReason(e)});
     throw e;
   }
-  var preparedChannelId=null,escrowStarted=false;
+  var preparedChannelId=null,escrowStarted=false,stage='balance';
   farmSessionActive=true;
   try{
     /* The pick's minimum is authoritative: if the balance cannot cover it
@@ -5304,12 +5386,31 @@ async function runOneSession(){
           ?' — you have '+WalletCrypto.formatFlop(wallet.free,2)+' FLOP free':'')+
         '. Claim the faucet first. Nothing was escrowed.');
       short.noEscrow=true;throw short;}
+    stage='probe';
     farmStatus('<b>CHECKING MINER…</b> making sure the relay can reach '+
       escapeHtml(shortAddress(pick.miner))+' before any FLOP is escrowed');
-    await probeMinerEndpoint(pick);
+    try{await probeMinerEndpoint(pick);}
+    catch(probeErr){
+      /* Nothing escrowed yet: skip this miner for a fresh pick once, so
+         one busy/offline miner does not end the batch's transaction. */
+      notStartedMiners[pick.miner]=Date.now();
+      var repick=null;
+      try{repick=await pickMiner();}catch(e2){repick=null;}
+      if(!repick||repick.miner===pick.miner||
+         wallet.free===null||wallet.free<repick.escrowRaw+ESCROW_FEE_BUFFER)
+        throw probeErr;
+      pick=repick;
+      farmStatus('<b>CHECKING MINER…</b> first miner did not answer, trying '+
+        escapeHtml(shortAddress(pick.miner))+' before any FLOP is escrowed');
+      await probeMinerEndpoint(pick);
+    }
+    stage='sdk';
     var sdk=await loadFlopLibs();
+    stage='wallet';
     var pair=await makePair();
+    stage='rpc';
     var api=await sessionApi();
+    stage='prepare';
     /* Voucher total before escrow, so the server-side check can tell a
        settled session (vouchers up by the escrow) from a refunded one
        when the user comes back. A quick read only; never blocks escrow. */
@@ -5343,7 +5444,7 @@ async function runOneSession(){
              server-side check reads when the user leaves and comes back;
              intent.sessionSeed is private and is never stored. */
           preparedChannelId=intent.channelId;
-          escrowStarted=true;
+          escrowStarted=true;stage='session';
           rememberPendingChannel(Object.assign({},intent,
             {escrow:intent.escrow||String(pick.escrowRaw)}));
           setFarmTracker({address:wallet.address,
@@ -5386,6 +5487,14 @@ async function runOneSession(){
     return result;
   }catch(e){
     if(escrowStarted||(e&&e.channelId))failedMiners[pick.miner]=Date.now();
+    else{
+      /* onPrepared runs before the SDK submits the open, so without it
+         (and without a channel id on the error) nothing was submitted and
+         nothing was escrowed, whatever step threw: SDK load, RPC, model
+         identity, calibration or fee checks. That is "not started". */
+      if(e&&typeof e==='object'){e.noEscrow=true;e.stage=e.stage||stage;}
+      notStartedMiners[pick.miner]=Date.now();
+    }
     var failedChannelId='';
     if(e&&e.channelId){
       var failedId=hexFromBytes(e.channelId);
@@ -5423,7 +5532,7 @@ async function runOneSession(){
     }
     else
       recordHistory({status:'Failed',miner:pick.miner,escrow:'0',
-        vouchers:null,channelId:''});
+        vouchers:null,channelId:'',reason:sessionFailureReason(e,stage)});
     throw e;
   }finally{
     farmSessionActive=false;
@@ -5432,7 +5541,7 @@ async function runOneSession(){
 async function runFarmQueue(){
   if(farmRunning)return;
   farmRunning=true;farmStop=false;updateQueueUi();
-  var batchAttempted=false,batchOutcome=null;
+  var batchAttempted=false,batchOutcome=null,notStartedMessage='';
   try{
     while(farmQueue>0&&!farmStop){
       if(wallet.connected&&pendingChannelsFor(wallet.address).length){
@@ -5450,9 +5559,11 @@ async function runFarmQueue(){
       farmQueue--;updateQueueUi();
       batchAttempted=true;
       try{await runOneSession();batchOutcome='settled';}
-      catch(e){batchOutcome='failed';
+      catch(e){
         var msg=e&&e.message?e.message:String(e);
         var noEscrow=!!(e&&e.noEscrow);
+        batchOutcome=noEscrow?'not_started':'failed';
+        notStartedMessage=noEscrow?msg.replace(/\s*Nothing was escrowed[^.]*\.?/gi,'').trim():'';
         say(noEscrow?msg:'Session did not settle: '+msg);
         farmStatus(noEscrow
           ?'<b>SESSION NOT STARTED</b> · '+escapeHtml(msg)
@@ -5472,7 +5583,19 @@ async function runFarmQueue(){
     farmRunning=false;updateQueueUi();hud();
     if(S.batchTxPending){
       S.batchTxPending=false;
-      if(batchAttempted){
+      if(batchAttempted&&batchOutcome==='not_started'){
+        /* The session failed BEFORE any escrow (pick, miner check, SDK,
+           RPC or setup): no transaction happened and no FLOP moved, so the
+           batch is NOT spent. Keep its slices so the user can retry with
+           TRIGGER FARM TX straight away, and keep the reason on screen
+           (it is also saved on the Failed entry in History). */
+        S.batchTxSlices=0;
+        renderSliceProgress();
+        farmStatus('<b>SESSION NOT STARTED</b> · '+escapeHtml(notStartedMessage)+
+          ' · Nothing was escrowed, no FLOP spent. Your batch of '+S.farmSlices+
+          ' slices is still ready: tap TRIGGER FARM TX to try again with a '+
+          'fresh miner pick. The reason is saved in the History tab.');
+      }else if(batchAttempted){
         /* The batch's one transaction has settled or failed (a pending
            channel is recorded as such and refunded via Reclaim): only now
            does the batch counter reset to 0 and the next batch unlock.

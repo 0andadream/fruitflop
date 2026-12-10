@@ -38,7 +38,7 @@ One wallet, two buttons. You need a Flop testnet wallet (`wallet.json`, a keysto
 
 ## The website
 
-`index.html` is the whole site: a short landing page, the Play tab, and a History tab, in plain HTML, CSS and JavaScript, with no build step of its own. A bottom tab bar switches Home, Play, and History. Farm and Practice are modes on Play. Session history stays in `fruitflop.sessionHistory.v1` on the History tab. Balance and vouchers carry over between tabs.
+`index.html` is the whole site: a short landing page, the Play tab, and a History tab, in plain HTML, CSS and JavaScript, with no build step of its own. A bottom tab bar switches Home, Play, and History. Farm and Practice are modes on Play. Session history stays in `fruitflop.sessionHistory.v1` on the History tab; a Failed entry also keeps a short reason (for example `Miner check: Miner answered HTTP 502 via the relay`). If a farm session fails before any FLOP is escrowed, the batch is not spent: its slices stay and **TRIGGER FARM TX** retries with a fresh miner pick. Balance and vouchers carry over between tabs.
 
 To open it locally:
 
@@ -49,6 +49,8 @@ python3 -m http.server 8000    # then http://localhost:8000
 To deploy it: push this repo to GitHub, import it in Vercel, deploy. No build command, no environment variables.
 
 ## Honest limitations
+
+- **Browser test (mocked).** `test/browser/farm-retry.e2e.mjs` checks the pre-escrow failure path, the saved reason, old history loading, and the 390px phone layout. No wallet or FLOP is used.
 
 - **Claim and farm were not verified live from a phone yet.** The code retries busy/rate-limit replies, reconciles unknown outcomes on the same nonce, and picks a fresh miner per session, but no real grant or session was run from a phone in testing. Try it with your wallet and report what happens on the first claim.
 - **A miner can reject browser calls.** If a miner's endpoint does not allow browser requests, the session fails and the status line says so. The SDK refund path applies.
