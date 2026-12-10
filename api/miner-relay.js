@@ -9,7 +9,7 @@
 // requests the miner itself would receive) and cannot sign anything.
 //
 // It is deliberately not an open proxy:
-//   - CORS only for https://fruitflop.vercel.app (plus same-host requests,
+//   - CORS only for https://www.fruitflop.fun, https://fruitflop.fun and https://fruitflop.vercel.app (plus same-host requests,
 //     so Vercel preview deployments work with their own relay).
 //   - Only the SDK's session paths, with their expected methods.
 //   - Only https miner endpoints on *.sslip.io whose embedded IPv4 is a
@@ -25,7 +25,14 @@ export const config = {
   api: { bodyParser: false },
 };
 
-const ALLOWED_ORIGIN = 'https://fruitflop.vercel.app';
+const ALLOWED_ORIGIN = 'https://www.fruitflop.fun';
+// Every site origin that may call this route: the custom domain (and its
+// apex, in case a browser ever reports it) plus the original Vercel domain.
+const ALLOWED_ORIGINS = [
+  'https://www.fruitflop.fun',
+  'https://fruitflop.fun',
+  'https://fruitflop.vercel.app',
+];
 const SESSION_METHODS = {
   '/session/info': 'GET',
   '/session/open': 'POST',
@@ -49,7 +56,7 @@ const UPSTREAM_TIMEOUT_MS = 110000;
 function corsOrigin(req) {
   const origin = req.headers.origin;
   if (!origin) return ALLOWED_ORIGIN; // non-browser caller; CORS does not apply
-  if (origin === ALLOWED_ORIGIN) return origin;
+  if (ALLOWED_ORIGINS.includes(origin)) return origin;
   try {
     const url = new URL(origin);
     // Same-host request (production or a preview deployment using its own

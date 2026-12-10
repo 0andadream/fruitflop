@@ -4,7 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="color-scheme" content="dark">
-<link rel="icon" href="data:,">
+<link rel="icon" type="image/svg+xml" href="/assets/logo.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="/assets/favicon-32.png">
+<link rel="apple-touch-icon" sizes="180x180" href="/assets/apple-touch-icon.png">
+<link rel="canonical" href="https://www.fruitflop.fun/">
+<meta name="theme-color" content="#061009">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="FruitFLOP">
+<meta property="og:title" content="FruitFLOP — Slice fruit. Farm inference.">
+<meta property="og:url" content="https://www.fruitflop.fun/">
+<meta property="og:image" content="https://www.fruitflop.fun/assets/icon-512.png">
+<meta name="twitter:card" content="summary">
 <title>FruitFLOP — Slice fruit. Farm inference.</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -30,6 +40,7 @@ a{color:var(--green)}
 .pixel{font-family:var(--pixel)}
 /* ---------- hero ---------- */
 .hero{padding:56px 0 34px;text-align:center;position:relative}
+.hero-logo{display:block;width:72px;height:72px;margin:0 auto 18px;image-rendering:pixelated}
 .badge{display:inline-flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:10px;border:2px solid var(--line);background:var(--panel);
   padding:10px 14px;max-width:100%;font-family:var(--pixel);font-size:11px;letter-spacing:1px;color:var(--green);
   box-shadow:4px 4px 0 #000}
@@ -490,6 +501,7 @@ footer .pixel{color:var(--green);font-size:11px}
 <div id="landing-view">
 
 <header class="hero wrap">
+  <img class="hero-logo" src="/assets/logo.svg" width="72" height="72" alt="FruitFLOP logo">
   <span class="badge"><span class="dot"></span>FRUITFLOP · LIVE TESTNET</span>
   <h1>FRUIT<span class="flop">FLOP</span></h1>
   <p class="tagline">SLICE FRUIT. FARM INFERENCE.</p>
@@ -4286,8 +4298,10 @@ function minerRelayBase(){
     var loc=window.location;
     if(loc.protocol==='https:'&&/\.vercel\.app$/.test(loc.hostname))
       return loc.origin; /* production or preview: use its own relay */
+    if(loc.protocol==='https:'&&(loc.hostname==='www.fruitflop.fun'||loc.hostname==='fruitflop.fun'))
+      return loc.origin; /* custom domain: same-origin relay (CORS allows it) */
   }catch(e){}
-  return 'https://fruitflop.vercel.app';
+  return 'https://www.fruitflop.fun';
 }
 function makeMinerRelayFetch(pick,nativeFetch){
   var base=minerRelayBase();
@@ -4358,10 +4372,10 @@ async function probeMinerEndpointOnce(pick,doFetch){
   else if(relayError==='miner_unreachable_via_relay')
     detail='The relay could not reach the miner (HTTP '+status+').';
   else if(relayError==='origin_not_allowed')
-    detail='The relay refused this page\'s origin. Open fruitflop.vercel.app to farm.';
+    detail='The relay refused this page\'s origin. Open www.fruitflop.fun to farm.';
   else if((status===404||status===405)&&!relayError)
     detail='The miner relay is not available on this deployment, so Farm cannot '+
-      'reach a miner from here. Open fruitflop.vercel.app to farm.';
+      'reach a miner from here. Open www.fruitflop.fun to farm.';
   else if(status>=500)
     detail='Miner answered HTTP '+status+' via the relay (offline or restarting).';
   else
