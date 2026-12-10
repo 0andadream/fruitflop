@@ -1,5 +1,5 @@
-// Browser test: Home feedback box (390px phone). No network, no wallet, nothing submitted:
-// all non-localhost requests (fonts, GitHub) are blocked/fulfilled with a stub.
+// Browser test: Home feedback box (320 and 390px phones). No network, no wallet, no GitHub:
+// POST /api/feedback is answered by a stub in the browser; every other non-localhost request is blocked.
 //   npm i --no-save playwright-core && CHROME=/usr/bin/google-chrome node test/browser/feedback.e2e.mjs
 import { chromium } from 'playwright-core';
 import http from 'node:http';
@@ -23,12 +23,22 @@ const browser = await chromium.launch({ executablePath: process.env.CHROME || '/
 for (const width of [390, 320]) {
   const ctx = await browser.newContext({ viewport: { width, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   const page = await ctx.newPage();
-  const external = [];
+  const external = []; const posts = []; let mode = 'ok';
   page.on('pageerror', e => results.push(['FAIL', 'pageerror', e.message]));
   await ctx.route('**/*', route => {
     const u = new URL(route.request().url());
-    if (u.hostname === 'localhost' || u.hostname === '127.0.0.1') return route.continue();
-    if (u.hostname === 'github.com') { external.push(u.href); return route.fulfill({ status: 200, contentType: 'text/html', body: 'stub' }); }
+    if (u.hostname === 'localhost' || u.hostname === '127.0.0.1') {
+      if (u.pathname === '/api/feedback') {
+        posts.push(JSON.parse(route.request().postData() || '{}'));
+        if (mode === 'ok') return route.fulfill({ status: 200, contentType: 'application/json', body: '{"ok":true}' });
+        if (mode === 'down') return route.abort();
+        const map = { notconf: [503, 'not_configured'], upstream: [502, 'upstream_failed'], sensitive: [400, 'looks_sensitive'], rate: [429, 'rate_limited'] };
+        const [status, error] = map[mode];
+        return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify({ ok: false, error }) });
+      }
+      return route.continue();
+    }
+    external.push(u.href);
     return route.abort();
   });
   await page.goto(BASE + '#/', { waitUntil: 'domcontentloaded' });
@@ -36,17 +46,33 @@ for (const width of [390, 320]) {
   await box.scrollIntoViewIfNeeded();
   ok(`${width}: feedback section visible`, await box.isVisible());
   const send = page.locator('#feedback-send');
-  ok(`${width}: send disabled when empty`, (await send.getAttribute('aria-disabled')) === 'true');
+  const status = page.locator('#feedback-status');
+  ok(`${width}: send disabled when empty`, await send.isDisabled());
   const msg = 'Bug: slices reset & "quotes" #1\nsecond line ' + 'x'.repeat(300);
   await page.fill('#feedback-text', msg);
-  ok(`${width}: send enabled after typing`, (await send.getAttribute('aria-disabled')) === null);
-  const href = await send.getAttribute('href');
-  const u = new URL(href);
-  ok(`${width}: href targets repo issue form`, u.origin + u.pathname === 'https://github.com/0andadream/fruitflop/issues/new');
-  ok(`${width}: body carries message`, u.searchParams.get('body').startsWith(msg));
-  ok(`${width}: title from first line`, u.searchParams.get('title') === 'Feedback: Bug: slices reset & "quotes" #1');
-  ok(`${width}: opens new tab with noopener`, (await send.getAttribute('target')) === '_blank' && /noopener/.test(await send.getAttribute('rel')));
-  ok(`${width}: page states it opens GitHub`, /Sending opens GitHub/.test(await box.innerText()));
+  ok(`${width}: send enabled after typing`, await send.isEnabled());
+  ok(`${width}: send is a button, not a GitHub link`, (await send.evaluate(e => e.tagName)) === 'BUTTON');
+  const note = await box.innerText();
+  ok(`${width}: no GitHub account / opens GitHub wording`, !/GitHub account|opens GitHub|Submit new issue/i.test(note) && /No account needed/.test(note));
+  ok(`${width}: secrets warning kept`, /Never[\s\S]*wallet file, password, recovery phrase, key/i.test(note));
+  // success
+  await send.click(); await status.waitFor({ state: 'visible' });
+  await page.waitForFunction(() => /Thanks/.test(document.querySelector('#feedback-status').textContent));
+  ok(`${width}: success message shown`, /Thanks! Your feedback was sent/.test(await status.innerText()));
+  ok(`${width}: posted message + empty honeypot only`, posts.length === 1 && posts[0].message === msg.trim() && posts[0].website === '' && Object.keys(posts[0]).sort().join() === 'message,website');
+  ok(`${width}: textbox cleared after success`, (await page.inputValue('#feedback-text')) === '');
+  ok(`${width}: no new tab / no external request`, ctx.pages().length === 1 && !external.some(h => /github/i.test(h)), external.join(" "));
+  // failures keep the text and say NOT sent
+  for (const [m, re] of [['upstream', /NOT sent/], ['notconf', /NOT sent/], ['down', /NOT sent/], ['sensitive', /Nothing was sent/], ['rate', /wait a few minutes/]]) {
+    mode = m; await page.fill('#feedback-text', 'try ' + m); await send.click();
+    await page.waitForFunction(() => !/Sending/.test(document.querySelector('#feedback-status').textContent));
+    const t = await status.innerText();
+    ok(`${width}: failure "${m}" shown clearly`, re.test(t) && !/Thanks/.test(t) && (await status.getAttribute('class')).includes('err'), t);
+    ok(`${width}: failure "${m}" keeps the text and re-enables send`, (await page.inputValue('#feedback-text')) === 'try ' + m && await send.isEnabled());
+  }
+  mode = 'ok';
+  // honeypot field is invisible to people
+  ok(`${width}: honeypot not visible and not focusable`, await page.evaluate(() => { const i = document.getElementById('feedback-website'); const r = i.getBoundingClientRect(); return i.tabIndex === -1 && (r.right <= 0 || r.width <= 1); }));
   const geo = await page.evaluate(() => {
     const r = document.querySelector('#feedback-text').getBoundingClientRect();
     const b = document.querySelector('#feedback-send').getBoundingClientRect();
@@ -61,18 +87,14 @@ for (const width of [390, 320]) {
   ok(`${width}: no file/password inputs in feedback`, (await box.locator('input[type=file],input[type=password]').count()) === 0);
   // feedback sits at bottom: footer after it
   ok(`${width}: footer follows feedback`, await page.evaluate(() => !!(document.querySelector('#feedback').compareDocumentPosition(document.querySelector('footer')) & Node.DOCUMENT_POSITION_FOLLOWING)));
-  // empty again -> disabled, click does nothing
   await page.fill('#feedback-text', '   ');
-  ok(`${width}: whitespace-only stays disabled`, (await send.getAttribute('aria-disabled')) === 'true');
-  const before = ctx.pages().length;
-  await send.click({ force: true });
+  ok(`${width}: whitespace-only stays disabled`, await send.isDisabled());
+  const nPosts = posts.length;
+  await send.click({ force: true, timeout: 1000 }).catch(() => {});
   await page.waitForTimeout(300);
-  ok(`${width}: disabled click opens nothing`, ctx.pages().length === before && external.length === 0);
-  // maxlength
+  ok(`${width}: disabled click sends nothing`, posts.length === nPosts);
   await page.fill('#feedback-text', 'a'.repeat(2000));
   ok(`${width}: maxlength 1500`, (await page.inputValue('#feedback-text')).length === 1500);
-  const long = new URL(await send.getAttribute('href'));
-  ok(`${width}: max-length url reasonable`, long.href.length < 7000, String(long.href.length));
   if (SHOTS && width === 390) { await page.fill('#feedback-text', 'The faucet button was confusing on my phone.'); await box.scrollIntoViewIfNeeded(); await page.screenshot({ path: path.join(SHOTS, 'feedback-390.png') }); }
   // other routes still fine
   for (const h of ['#/play/farm', '#/history']) { await page.goto(BASE + h, { waitUntil: 'domcontentloaded' }); await page.waitForTimeout(200);

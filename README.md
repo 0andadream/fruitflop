@@ -34,7 +34,7 @@ One wallet, two buttons. You need a Flop testnet wallet (`wallet.json`, a keysto
 - **Claim is yours alone.** The faucet locks the IP it sees for 24 hours. The site cannot claim for everyone from one server — only the first person each day would get paid. So the claim runs from your phone.
 - **A bomb is a failure you can see.** A session opened without a public endpoint defaults to the miner's loopback, no miner can reply, escrow gets stuck Open, nothing settles. The game shows that as a bomb, and reclaim gets the escrow back.
 - **Vouchers are the score.** Balance and vouchers are read live from Flop testnet. Your score in the game is your voucher total.
-- **No backend, no database.** The game is one static page. It reads the public testnet RPC and the ready-miner directory, and asks your wallet to sign. Nothing you enter is saved.
+- **No database.** The game is one static page plus a few small serverless relays. It reads the public testnet RPC and the ready-miner directory, and asks your wallet to sign. Nothing you enter is saved. The only thing the site sends anywhere is a feedback message, if you choose to write one (see Feedback).
 
 ## The website
 
@@ -46,7 +46,7 @@ To open it locally:
 python3 -m http.server 8000    # then http://localhost:8000
 ```
 
-To deploy it: push this repo to GitHub, import it in Vercel, deploy. No build command, no environment variables.
+To deploy it: push this repo to GitHub, import it in Vercel, deploy. No build command. The game needs no environment variables; the feedback box needs one (`FEEDBACK_GITHUB_TOKEN`, see Feedback), and without it the box says it could not send instead of pretending.
 
 ## Honest limitations
 
@@ -74,7 +74,31 @@ Toolchain: Flop CLI 0.11.1, SDK 0.16.0, runtime 1014049, as of 2026-12-07.
 
 ## Feedback
 
-The Home page ends with a feedback box. It builds a prefilled GitHub issue link (`issues/new?title=...&body=...`); the visitor taps Submit on GitHub, so it needs a free GitHub account and is public. Nothing is stored or sent by FruitFLOP itself, and the box never asks for wallet files, passwords or keys. Test: `node test/browser/feedback.e2e.mjs` (see the file header).
+The Home page ends with a feedback box. A visitor types a message and taps **SEND FEEDBACK**; no GitHub account or sign-in is needed. The page POSTs `{ message, website }` to `/api/feedback` (`api/feedback.js`), and that serverless function files the message as an issue on `0andadream/fruitflop` using a server-side token. Read the messages on the repo's [issues page](https://github.com/0andadream/fruitflop/issues) (label `feedback`, title `Feedback: ...`). They are public, and the page says so.
+
+**Setup (once, in Vercel):** add this environment variable to the project (Production, and Preview if you want it there), then redeploy.
+
+| Variable | Value |
+| --- | --- |
+| `FEEDBACK_GITHUB_TOKEN` | A GitHub fine-grained personal access token, resource owner `0andadream`, **only** the `fruitflop` repository, permission **Issues: Read and write** (nothing else). Never commit it or put it in client code. |
+| `FEEDBACK_GITHUB_REPO` | Optional, `owner/name`. Defaults to `0andadream/fruitflop`. |
+
+If the token is missing the API answers `503 not_configured` and the page shows "your message was NOT sent". It never reports success unless GitHub accepted the issue.
+
+How it behaves:
+
+- **Validation.** Empty or whitespace-only messages are refused; the cap is 1500 characters (checked again on the server); only `message` and a hidden `website` field are accepted.
+- **Abuse limits, no storage.** A hidden honeypot field (bots fill it, people never see it; a filled one is answered "ok" and files nothing), and a best-effort limit of 3 messages per IP per 10 minutes held in the serverless instance's memory. It resets when the instance is recycled, so it is a brake, not a guarantee. If spam shows up, add Vercel's firewall rate limit on `/api/feedback`.
+- **No secrets.** The page tells people not to write wallet files, passwords, recovery phrases, keys or addresses, and the server refuses messages that look like a wallet address, a 64-hex key, a recovery-phrase line or a keystore JSON, so they never become a public issue. Nothing else is stored: no database, no logs of the message, no IP in the issue.
+- **Escaping.** The message goes into the issue body inside a code fence (longer than any backtick run inside it), so markdown, links, images and `@mentions` in it show as plain text and notify nobody. The title strips control characters and neutralises `@`.
+- **Errors.** GitHub's reply is never echoed to the visitor; they get a plain "not sent, try again" message and their text stays in the box.
+
+Tests (GitHub is mocked, no issue is ever created):
+
+```
+node --test test/feedback-api.test.mjs
+npm i --no-save playwright-core && CHROME=/usr/bin/google-chrome node test/browser/feedback.e2e.mjs
+```
 
 ## License
 
