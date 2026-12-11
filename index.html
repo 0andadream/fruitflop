@@ -5820,6 +5820,17 @@ async function runOneSession(){
         farmMessages=window.FruitFlopSpend.buildMessages(farmPrompt,farmPlan,
           farmPromptMemory&&farmPromptMemory.last);
     }catch(e){farmPlan=null;farmMessages=null;}
+    /* Say which input goes out: the 11:21 WAT session on 2026-12-11 settled
+       with a plain short turn (2,875 G_n), so a silently failed plan is now
+       visible in the status line. */
+    try{
+      farmStatus('<b>SESSION RUNNING</b> · miner '+escapeHtml(shortAddress(pick.miner))+
+        ' · '+escapeHtml(pick.model)+' · '+escapeHtml(pick.escrowText)+
+        ' FLOP escrow · input: '+(farmMessages
+          ?'notes + question, about '+(Math.round(Number(farmPlan.worstGn)/100)/10)+'k G_n worst case'
+          :'short question only (spend plan unavailable)')+
+        ' · settling cooperatively. Once the channel is open you can leave and come back to check its saved status.');
+    }catch(e){}
     /* Signed miner calls go through the relay (miner endpoints send no CORS
        headers); the endpoint stays the miner's own so SDK signatures over
        the session pathname still verify at the miner. Native fetch is

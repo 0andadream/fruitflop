@@ -85,7 +85,8 @@ async function newPage(state) {
   return { ctx, page };
 }
 const sdkStub = (price) => `
-  window.FLOPSDK = { readModelPricePerGn: async () => ${price}n };
+  window.__fs = []; { const o = farmStatus; farmStatus = function (h) { window.__fs.push(String(h)); return o.apply(this, arguments); }; }
+  window.FLOPSDK = { readModelPricePerGn: async () => { if (${price} === null) throw new Error('no market price'); return BigInt(${price}); } };
   loadFlopLibs = async () => ({ runDirectSession: async (o) => {
     (window.__calls = window.__calls || []).push({ miner: o.miner, maxFlop: String(o.maxFlop), maxTokens: o.maxTokens, messages: o.messages, prompt: o.prompt });
     await o.onPrepared({ channelId: '0x' + '12'.repeat(32), miner: o.miner, escrow: String(o.maxFlop) });
@@ -109,7 +110,7 @@ const calls = page => page.evaluate(() => window.__calls || []);
   const state = { rows: [row(M2, { inProgress: 2 }), row(M17, { inProgress: 30, waiting: 5 })],
     history: [hist(M17, 'Settled', 90), hist(M17, 'Settled', 200), hist(M2, 'Refunded', 60), hist(M2, 'Stuck', 150)] };
   const { ctx, page } = await newPage(state);
-  await page.evaluate(c => __ff.run(c), sdkStub(20000000000));
+  await page.evaluate(c => __ff.run(c), sdkStub('20000000000'));
   const r = await trigger(page);
   const cs = await calls(page);
   ok('P1 settled session on the proven miner', r.top && r.top.status === 'Settled', JSON.stringify(r.top));
@@ -122,7 +123,7 @@ const calls = page => page.evaluate(() => window.__calls || []);
 {
   const state = { rows: [row(M2, { minEscrowFlop: '3.5', inProgress: 1 }), row(M17, { minEscrowFlop: '0.8', inProgress: 30 })], history: [] };
   const { ctx, page } = await newPage(state);
-  await page.evaluate(c => __ff.run(c), sdkStub(20000000000));
+  await page.evaluate(c => __ff.run(c), sdkStub('20000000000'));
   await trigger(page);
   const cs = await calls(page);
   ok('P2 with no history the cheaper escrow wins', cs.length === 1 && cs[0].miner === M17, JSON.stringify(cs.map(c => c.miner)));
@@ -133,7 +134,7 @@ const calls = page => page.evaluate(() => window.__calls || []);
 {
   const state = { minersFail: true, history: [] };
   const { ctx, page } = await newPage(state);
-  await page.evaluate(c => __ff.run(c), sdkStub(20000000000));
+  await page.evaluate(c => __ff.run(c), sdkStub('20000000000'));
   const r = await trigger(page);
   const cs = await calls(page);
   ok('P3 directory pick is the fallback when the list is unavailable', state.pickCalls >= 1 && cs.length === 1 && cs[0].miner === M2, `${state.pickCalls} ${JSON.stringify(cs.map(c => c.miner))}`);
@@ -149,7 +150,7 @@ for (const [free, wantRaw, label] of [
 ]) {
   const state = { rows: [row(M17)], history: [], free };
   const { ctx, page } = await newPage(state);
-  await page.evaluate(c => __ff.run(c), sdkStub(20000000000));
+  await page.evaluate(c => __ff.run(c), sdkStub('20000000000'));
   const r = await trigger(page);
   const cs = await calls(page);
   ok(`P4 escrow with ${label}`, cs.length === 1 && cs[0].maxFlop === String(wantRaw), JSON.stringify(cs.map(c => c.maxFlop)));
@@ -161,11 +162,32 @@ for (const [free, wantRaw, label] of [
   await ctx.close();
 }
 
+// P4b. The status line says which input goes out, including when the spend plan fails.
+{
+  const state = { rows: [row(M17)], history: [] };
+  const { ctx, page } = await newPage(state);
+  await page.evaluate(c => __ff.run(c), sdkStub('20000000000'));
+  await trigger(page);
+  const fs1 = await page.evaluate(() => window.__fs.filter(h => /input:/.test(h)));
+  ok('P4b status names notes + question with the worst-case G_n', fs1.length === 1 && /notes \+ question, about 3\d(\.\d)?k G_n worst case/.test(fs1[0]), JSON.stringify(fs1));
+  await ctx.close();
+}
+{
+  const state = { rows: [row(M17)], history: [] };
+  const { ctx, page } = await newPage(state);
+  await page.evaluate(c => __ff.run(c), sdkStub('null'));
+  const r = await trigger(page);
+  const fs2 = await page.evaluate(() => window.__fs.filter(h => /input:/.test(h)));
+  const cs = await calls(page);
+  ok('P4b unreadable price: plain short question, said so in the status, session still settles', fs2.length === 1 && /short question only/.test(fs2[0]) && cs.length === 1 && cs[0].messages === undefined && r.top && r.top.status === 'Settled', JSON.stringify(fs2));
+  await ctx.close();
+}
+
 // P5. Escrow is refused (nothing escrowed) when the balance cannot cover the minimum plus fees.
 {
   const state = { rows: [row(M17, { minEscrowFlop: '3.5' })], history: [], free: 3500000000000000000n };
   const { ctx, page } = await newPage(state);
-  await page.evaluate(c => __ff.run(c), sdkStub(20000000000));
+  await page.evaluate(c => __ff.run(c), sdkStub('20000000000'));
   const r = await trigger(page);
   ok('P5 balance below minimum plus fees: no session is opened and nothing is escrowed', (await calls(page)).length === 0 && !(r.top && Number(r.top.escrow) > 0), JSON.stringify(r.top));
   await ctx.close();
@@ -175,7 +197,7 @@ for (const [free, wantRaw, label] of [
 {
   const state = { rows: [row(M17)], history: [], free: 10000000000000000000n };
   const { ctx, page } = await newPage(state);
-  await page.evaluate(c => __ff.run(c), sdkStub(20000000000));
+  await page.evaluate(c => __ff.run(c), sdkStub('20000000000'));
   await page.evaluate(() => __ff.run('farmQueue = 1'));
   await page.evaluate(() => __ff.run(`S.mode = 'farm'; runOneSession().catch(() => {})`));
   for (let i = 0; i < 100 && !(await calls(page)).length; i++) await page.waitForTimeout(50);
