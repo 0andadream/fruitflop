@@ -897,6 +897,7 @@ footer .pixel{color:var(--green);font-size:11px}
 <script src="lib/farm-policy.js"></script>
 <script src="lib/farm-prompts.js"></script>
 <script src="lib/farm-spend.js"></script>
+<script src="lib/farm-watchdog.js"></script>
 <script src="lib/music.js"></script>
 <script>
 (function(){
@@ -5641,6 +5642,42 @@ async function planFarmSpend(api,pick,question){
     calibration:readFarmCalibration()});
   return plan;
 }
+/* Session watchdog (lib/farm-watchdog.js). While a session is open and has
+   not returned, the status line is refreshed every few seconds: after about
+   3 minutes with no verified turn it says so and names when the refund
+   opens, and after the deadline it points to Reclaim escrow. Status only:
+   nothing is signed or submitted here. */
+var farmWatch=null;
+function farmWatchRefund(){
+  var w=farmWatch,t=farmTracker;
+  var same=!!(w&&t&&w.channelId&&String(t.channelId||'').toLowerCase()===w.channelId);
+  if(same&&t.status==='stuck'&&t.refundable)return {refundable:true};
+  if(same&&t.refundOpensAt>0)return {refundAt:t.refundOpensAt};
+  return {refundAt:window.FruitFlopWatchdog.estimateRefundAt(w.startedAt)};
+}
+function farmWatchTick(){
+  var w=farmWatch;
+  if(!w||!window.FruitFlopWatchdog)return;
+  if(farmTracker&&w.channelId&&farmTrackerTerminal(farmTracker.status)&&
+     String(farmTracker.channelId||'').toLowerCase()===w.channelId)return;
+  var r=farmWatchRefund();
+  var m=window.FruitFlopWatchdog.watchdogMessage({startedAt:w.startedAt,
+    now:Date.now(),refundAt:r.refundAt,refundable:!!r.refundable});
+  if(!m)return;
+  w.warned=true;
+  farmStatus('<b>SESSION RUNNING</b> · '+escapeHtml(m.text));
+}
+function startFarmWatch(channelId){
+  stopFarmWatch();
+  if(!window.FruitFlopWatchdog)return;
+  farmWatch={startedAt:Date.now(),warned:false,
+    channelId:String(channelId||'').toLowerCase(),timer:null};
+  farmWatch.timer=setInterval(farmWatchTick,window.FruitFlopWatchdog.TICK_MS);
+}
+function stopFarmWatch(){
+  if(farmWatch&&farmWatch.timer)clearInterval(farmWatch.timer);
+  farmWatch=null;
+}
 async function sessionApi(){
   await loadFlopLibs();
   if(flopApi&&flopApi.isConnected)return flopApi;
@@ -5778,9 +5815,10 @@ async function runOneSession(){
              tracker is checked again the moment they come back. */
           setTimeout(function(){checkSavedFarm('session-started');},5000);
           scheduleFarmCheck();
+          startFarmWatch(intent.channelId);
           return Promise.resolve();
         }});
-    }finally{restoreFetch();}
+    }finally{restoreFetch();stopFarmWatch();}
     var cooperative=!!(result.settlement&&result.settlement.cooperative);
     var turns=result.receipts?result.receipts.length:0;
     /* Measured work of the turn, to keep the next plan honest. */
