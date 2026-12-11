@@ -896,6 +896,7 @@ footer .pixel{color:var(--green);font-size:11px}
 
 <script src="lib/farm-policy.js"></script>
 <script src="lib/farm-prompts.js"></script>
+<script src="lib/farm-spend.js"></script>
 <script src="lib/music.js"></script>
 <script>
 (function(){
@@ -2310,6 +2311,7 @@ function nextFarmPrompt(){
   return P.MAIN_PROMPTS[pick.index];
 }
 var PICK_URL = 'https://live.138-201-203-184.sslip.io/pick';
+var MINERS_URL = 'https://live.138-201-203-184.sslip.io/api/miners';
 var LOOKUP_URL = 'https://live.138-201-203-184.sslip.io/api/lookup';
 var SESSION_RPC = 'wss://38-9-98-155.sslip.io';
 var OFFICIAL_RPC_WSS = 'wss://testnet.flop.network';
@@ -5606,6 +5608,39 @@ async function connectApi(endpoint,opts){
   api.__fruitflopHttp=isHttp;
   return api;
 }
+/* Spend sizing (lib/farm-spend.js). A settled session earns min(escrow,
+   compute processed), and runDirectSession runs exactly one turn that has
+   to finish inside the SDK's 60 second turn limit. Prompt tokens cost the
+   same compute as answer tokens but are read in one fast pass, so the one
+   turn keeps its short question and 150 token answer cap, and the question
+   is preceded by reference notes sized from the chain's live price so the
+   worst case stays just under the escrow. Any problem reading the price
+   falls back to the plain short prompt. Reads only; nothing is signed. */
+var FARM_SPEND_KEY='fruitflop.farmSpend.v1';
+function readFarmCalibration(){
+  try{return window.FruitFlopSpend.parseCalibration(localStorage.getItem(FARM_SPEND_KEY));}
+  catch(e){return 1;}}
+function writeFarmCalibration(c){
+  try{localStorage.setItem(FARM_SPEND_KEY,String(c));}catch(e){}}
+async function planFarmSpend(api,pick,question){
+  var Sp=window.FruitFlopSpend,sdk=window.FLOPSDK;
+  if(!Sp||!sdk||typeof sdk.readModelPricePerGn!=='function')return null;
+  var r=await fetchJson(MINERS_URL,null,6000);
+  var rows=r&&r.ok&&r.data&&Array.isArray(r.data.data)?r.data.data:[];
+  var row=null;
+  for(var i=0;i<rows.length;i++){
+    if(rows[i]&&rows[i].miner===pick.miner&&/^0x[0-9a-fA-F]{64}$/.test(String(rows[i].modelHash||''))){
+      row=rows[i];break;}}
+  if(!row)return null;
+  var price=await Promise.race([sdk.readModelPricePerGn(api,row.modelHash),
+    sleep(8000).then(function(){return null;})]);
+  if(typeof price!=='bigint'||price<=0n)return null;
+  var base=BigInt(api.consts.computeChannel.basePerTurn.toString());
+  var plan=Sp.planTurn({escrowRaw:pick.escrowRaw,pricePerGn:price,basePerTurn:base,
+    questionChars:String(question).length,maxTokens:Sp.DEFAULT_MAX_TOKENS,
+    calibration:readFarmCalibration()});
+  return plan;
+}
 async function sessionApi(){
   await loadFlopLibs();
   if(flopApi&&flopApi.isConnected)return flopApi;
@@ -5693,17 +5728,28 @@ async function runOneSession(){
       ' · '+escapeHtml(pick.model)+' · '+escapeHtml(pick.escrowText)+
       ' FLOP escrow · settling cooperatively. Once the channel is open '+
       'you can leave and come back to check its saved status.');
+    var farmPrompt=nextFarmPrompt();
+    /* Spend plan: public reads only (indexer list, chain price), done before
+       the miner relay is installed. Any failure means "plain prompt". */
+    var farmPlan=null,farmMessages=null;
+    try{
+      farmPlan=await planFarmSpend(api,pick,farmPrompt);
+      if(farmPlan&&farmPlan.padded)
+        farmMessages=window.FruitFlopSpend.buildMessages(farmPrompt,farmPlan,
+          farmPromptMemory&&farmPromptMemory.last);
+    }catch(e){farmPlan=null;farmMessages=null;}
     /* Signed miner calls go through the relay (miner endpoints send no CORS
        headers); the endpoint stays the miner's own so SDK signatures over
        the session pathname still verify at the miner. Native fetch is
        restored as soon as the session ends, settled or not. */
     var restoreFetch=installMinerRelayFetch(pick);
-    var farmPrompt=nextFarmPrompt();
     var result;
     try{
       result=await sdk.runDirectSession({
         api:api,signer:pair,miner:pick.miner,model:pick.model,
-        prompt:farmPrompt,maxTokens:window.FruitFlopPrompts.FARM_MAX_TOKENS,
+        prompt:farmMessages?undefined:farmPrompt,
+        messages:farmMessages||undefined,
+        maxTokens:farmPlan?farmPlan.maxTokens:window.FruitFlopPrompts.FARM_MAX_TOKENS,
         maxDurationSeconds:1200,
         maxFlop:pick.escrowRaw,via:'force',endpoint:pick.endpoint,
         onPrepared:function(intent){
@@ -5737,6 +5783,15 @@ async function runOneSession(){
     }finally{restoreFetch();}
     var cooperative=!!(result.settlement&&result.settlement.cooperative);
     var turns=result.receipts?result.receipts.length:0;
+    /* Measured work of the turn, to keep the next plan honest. */
+    var measuredGn=null;
+    try{
+      var g=result.receipts&&result.receipts[0]&&result.receipts[0].gN;
+      if(typeof g==='bigint'||typeof g==='number')measuredGn=BigInt(g);
+      if(measuredGn!==null&&farmPlan&&farmPlan.padded)
+        writeFarmCalibration(window.FruitFlopSpend.updateCalibration(
+          readFarmCalibration(),farmPlan.worstGn,measuredGn));
+    }catch(e){measuredGn=null;}
     beep(1046,0.14,'square',0.06);
     say('Session settled'+(cooperative?' cooperatively':'')+' · '+turns+
       ' verified turn · voucher earned.');
@@ -5744,7 +5799,8 @@ async function runOneSession(){
       escapeHtml(shortAddress(pick.miner))+' · '+escapeHtml(pick.escrowText)+
       ' FLOP escrow · reply “'+escapeHtml(String(result.reply||'').slice(0,60))+
       (String(result.reply||'').length>60?'…':'')+'” · '+
-      turns+' verified turn · voucher earned'+(result.settleTx?' · <span class="tx">'+
+      turns+' verified turn'+(measuredGn!==null?' · '+String(measuredGn)+' G_n processed':'')+
+      ' · voucher earned'+(result.settleTx?' · <span class="tx">'+
       escapeHtml(result.settleTx.slice(0,18))+'…</span>':''));
     recordHistory({status:'Settled',miner:pick.miner,
       escrow:String(pick.escrowRaw),vouchers:Number(pick.escrowText),
@@ -5756,6 +5812,12 @@ async function runOneSession(){
         seenOnChain:true,vouchersEarned:Number(pick.escrowText)});
     return result;
   }catch(e){
+    /* A turn the SDK refused for exceeding the escrow: plan more cautiously. */
+    try{
+      var refusal=String(e&&e.message||'')+' '+String(e&&e.cause&&e.cause.message||'');
+      if(/tariff exceeds escrow/i.test(refusal))
+        writeFarmCalibration(window.FruitFlopSpend.calibrationAfterRefusal(readFarmCalibration()));
+    }catch(e2){}
     if(escrowStarted||(e&&e.channelId))failedMiners[pick.miner]=Date.now();
     else{
       /* onPrepared runs before the SDK submits the open, so without it
