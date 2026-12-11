@@ -27,15 +27,51 @@ test('prompt tokens cost about as much compute as generated tokens', () => {
   assert.ok(Number(a) / Number(b) > 0.9 && Number(a) / Number(b) < 2.1);
 });
 
-test('the plan never goes over the escrow and lands near it when the price allows', () => {
+test('the plan never goes over the escrow, and its worst case stays in or below the 12k-14k G_n band', () => {
   for (const price of [0.00015, 0.0002, 0.0003, 0.0004, 0.0006, 0.0008]) {
     const p = plan(price);
     assert.ok(p.predictedRaw <= ESCROW, `price ${price}: ${p.predictedFlop}`);
-    assert.ok(p.predictedRaw <= (ESCROW * 880n) / 1000n + 1n, `88% target, price ${price}: ${p.predictedFlop}`);
-    if (!p.capped) assert.ok(p.predictedFlop >= 3.0, `close to the escrow, price ${price}: ${p.predictedFlop}`);
+    assert.ok(p.predictedRaw <= (ESCROW * 880n) / 1000n + 1n, `88% budget, price ${price}: ${p.predictedFlop}`);
+    assert.ok(p.worstGn <= S.MAX_WORST_GN, `ceiling, price ${price}: ${p.worstGn}`);
     assert.equal(p.maxTokens, 150);
     assert.ok(p.padded && p.notesChars > 0);
   }
+});
+
+test('at the price pinned on chain (2e10 raw per G_n) the worst case targets about 13.8k G_n, about 680 prompt tokens plus 150 answer tokens', () => {
+  assert.equal(S.TARGET_GN, 13800n);
+  assert.equal(S.MAX_WORST_GN, 14500n);
+  for (const q of P.MAIN_PROMPTS) {
+    const p = S.planTurn({ escrowRaw: ESCROW, pricePerGn: 20_000_000_000n, basePerTurn: 1n, questionChars: q.length, maxTokens: 150 });
+    assert.ok(p.worstGn >= 12000n && p.worstGn <= 14000n, `${p.worstGn}`);
+    assert.ok(p.promptTokensEst >= 600 && p.promptTokensEst <= 720, `${p.promptTokensEst}`);
+    assert.equal(p.maxTokens, 150);
+    // well below what PR #15 sent at this price (about 26,600 G_n)
+    assert.ok(p.worstGn < 20000n);
+  }
+});
+
+test('hard ceiling: the worst case never exceeds 14,500 G_n, whatever the price or calibration', () => {
+  const prices = [1n, 1000n, 20_000_000_000n, 1_000_000_000_000n, 50_000_000_000_000n, 150_000_000_000_000n,
+    300_000_000_000_000n, 10n ** 15n, 10n ** 18n];
+  for (const price of prices) for (const calibration of [undefined, 0.5, 1, 1.3, 2, 9]) for (const q of [1, 40, 80, 120, 400]) {
+    const p = S.planTurn({ escrowRaw: ESCROW, pricePerGn: price, basePerTurn: 1n, questionChars: q, maxTokens: 150, calibration });
+    assert.ok(p.worstGn <= S.MAX_WORST_GN || !p.padded && p.notesChars === 0 && p.worstGn === 0n,
+      `price ${price} calib ${calibration} q ${q}: ${p.worstGn}`);
+    if (p.padded) {
+      const m = S.buildMessages('question', p, 0);
+      const realTokens = S.estimateTokens(m[0].content.length) + S.estimateTokens('question'.length) + S.TEMPLATE_OVERHEAD_TOKENS;
+      assert.ok(S.gnFor(realTokens, p.maxTokens) <= S.MAX_WORST_GN + 200n, 'built notes stay near the ceiling');
+    }
+  }
+});
+
+test('the price can only shrink the plan below the G_n target, never grow it', () => {
+  const pinned = S.planTurn({ escrowRaw: ESCROW, pricePerGn: 20_000_000_000n, basePerTurn: BASE, questionChars: 80 });
+  const tiny = S.planTurn({ escrowRaw: ESCROW, pricePerGn: 1n, basePerTurn: BASE, questionChars: 80 });
+  assert.equal(tiny.notesChars, pinned.notesChars);
+  const implied = plan(0.0003);
+  assert.ok(implied.notesChars < pinned.notesChars);
 });
 
 test('the worst case is checked with the same tariff the chain uses', () => {
@@ -44,11 +80,12 @@ test('the worst case is checked with the same tariff the chain uses', () => {
   assert.equal(p.worstGn, S.gnFor(p.promptTokensEst, p.maxTokens));
 });
 
-test('a cheaper price asks for more notes, up to the cap', () => {
+test('a cheaper price asks for more notes, up to the G_n target', () => {
   const a = plan(0.0006), b = plan(0.0003), c = plan(0.00005);
   assert.ok(b.notesChars > a.notesChars);
   assert.ok(c.notesChars >= b.notesChars);
-  assert.ok(c.capped && c.notesChars <= S.NOTES.length);
+  assert.ok(c.worstGn <= S.TARGET_GN, String(c.worstGn));
+  assert.ok(c.notesChars <= S.NOTES.length);
   assert.ok(c.promptTokensEst <= S.MAX_PROMPT_TOKENS);
 });
 

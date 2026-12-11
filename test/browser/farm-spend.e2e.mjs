@@ -216,6 +216,54 @@ const PRICE_03 = '300000000000000'; // 0.0003 FLOP per G_n: what a 0.9 FLOP sing
   await ctx.close();
 }
 
+// 7. The price pinned on chain (2e10 raw per G_n): the input is sized to about 13.8k G_n worst case,
+//    under the 14,500 G_n hard ceiling, and far below the ~26.6k G_n PR #15 sent at this price.
+{
+  const state = { picks: [M2], relay: [], relayMode: {}, blocked: [], pickCalls: 0 };
+  const { ctx, page } = await boot(state, `'20000000000'`);
+  for (let i = 0; i < 4; i++) await trigger(page);
+  const cs = await calls(page);
+  ok('pinned price: sessions settle with padded messages and cap 150', cs.length === 4 && cs.every(c => Array.isArray(c.messages) && c.maxTokens === 150), String(cs.length));
+  const gn = await page.evaluate((chars) => chars.map(n => String(window.FruitFlopSpend.gnFor(window.FruitFlopSpend.estimateTokens(n) + window.FruitFlopSpend.TEMPLATE_OVERHEAD_TOKENS, 150))), cs.map(charsOf));
+  ok('pinned price: worst-case G_n is about 12k-14k', gn.every(g => Number(g) >= 12000 && Number(g) <= 14000), JSON.stringify(gn));
+  ok('pinned price: worst-case G_n is under the 14,500 ceiling', gn.every(g => Number(g) <= 14500), JSON.stringify(gn));
+  await ctx.close();
+}
+
+// 8. Watchdog: a session that never returns does not sit silently on SESSION RUNNING.
+{
+  const state = { picks: [M2], relay: [], relayMode: {}, blocked: [], pickCalls: 0 };
+  const { ctx, page } = await boot(state, `'20000000000'`);
+  await page.evaluate(() => __ff.run(`
+    window.__release = null;
+    loadFlopLibs = async () => ({ runDirectSession: async (o) => {
+      await o.onPrepared({ channelId: '0x' + '34'.repeat(32), miner: o.miner, escrow: String(o.maxFlop) });
+      await new Promise(r => { window.__release = r; });
+      throw new Error('turn timed out (test)');
+    } });
+    S.mode = 'farm'; if (S.farmSlices < 100) S.farmSlices = 120;
+    tryTriggerFarmSession();
+  `));
+  for (let i = 0; i < 100 && !(await page.evaluate(() => __ff.run('!!farmWatch'))); i++) await page.waitForTimeout(50);
+  ok('watchdog starts once the channel is prepared', await page.evaluate(() => __ff.run('!!farmWatch')));
+  const early = await page.evaluate(() => __ff.run(`farmWatchTick(); els.msg.innerText`));
+  ok('before 3 minutes the status is unchanged (no warning)', !/No verified turn yet/.test(early), early.slice(0, 160));
+  const at4 = await page.evaluate(() => __ff.run(`farmWatch.startedAt = Date.now() - 4 * 60000; farmWatchTick(); els.msg.innerText`));
+  ok('after about 3 minutes: "No verified turn yet ... Refundable at <local time>"', /No verified turn yet/.test(at4) && /Refundable at \d{1,2}[:.]\d{2}/.test(at4), at4.slice(0, 220));
+  ok('warning is shown while the session is still running', await page.evaluate(() => __ff.run('farmRunning === true')));
+  // something else rewrote the status: the next tick puts the warning back
+  const back = await page.evaluate(() => __ff.run(`farmStatus('<b>SESSION RUNNING</b>'); farmWatchTick(); els.msg.innerText`));
+  ok('the warning comes back if the status was overwritten', /No verified turn yet/.test(back), back.slice(0, 120));
+  const late = await page.evaluate(() => __ff.run(`farmWatch.startedAt = Date.now() - 45 * 60000; farmWatchTick(); els.msg.innerText`));
+  ok('after the deadline it points to the Reclaim escrow button', /No verified turn yet/.test(late) && /Reclaim escrow/.test(late), late.slice(0, 220));
+  await page.evaluate(() => __ff.run(`window.__release(); `));
+  for (let i = 0; i < 200 && (await page.evaluate(() => __ff.run('farmRunning'))); i++) await page.waitForTimeout(50);
+  const end = await page.evaluate(() => __ff.run(`({ watch: !!farmWatch, msg: els.msg.innerText })`));
+  ok('watchdog stops when the session ends', end.watch === false);
+  ok('the end status is a clear failure, not SESSION RUNNING', !/SESSION RUNNING/.test(end.msg) && /FAILED|NOT STARTED|PENDING|ESCROW|BATCH/i.test(end.msg), end.msg.slice(0, 200));
+  await ctx.close();
+}
+
 await browser.close(); server.close();
 for (const r of results) console.log(r.join(' | '));
 const allPass = results.every(r => r[0] === 'PASS');
