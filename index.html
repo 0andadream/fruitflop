@@ -229,6 +229,7 @@ canvas#game{position:absolute;inset:0;display:block;width:100%;height:100%;touch
 .game-page.playing{height:calc(100dvh - var(--tabbar-h) - env(safe-area-inset-bottom,0px));
   min-height:0;max-width:none;padding:6px 8px;overflow:hidden}
 .game-page.playing .game-topbar{margin-bottom:6px;gap:8px}
+.game-page.playing .music-chip{min-height:34px;padding:7px 8px}
 .game-page.playing .back-btn,.game-page.playing .wallet-chip,
 .game-page.playing .game-mode-label{min-height:34px;padding:7px 10px}
 .game-page.playing .game-title{font-size:13px}
@@ -359,6 +360,14 @@ footer .pixel{color:var(--green);font-size:11px}
 .feedback-note strong{color:var(--ink)}
 
 /* ---------- wallet ---------- */
+/* In-game music toggle, same pixel chip style as the mode label. */
+.music-chip{font-family:var(--pixel);font-size:9px;color:var(--lime);cursor:pointer;
+  border:2px solid var(--line);background:var(--panel);padding:12px 10px;min-height:44px;
+  display:inline-flex;align-items:center;box-shadow:4px 4px 0 #000;white-space:nowrap;margin-left:auto}
+.music-chip:hover{border-color:var(--lime)}
+.music-chip[aria-pressed="false"]{color:var(--dim);text-decoration:line-through}
+.music-chip:focus-visible{outline:3px solid var(--lime);outline-offset:2px}
+@media (max-width:460px){.music-chip{font-size:8px;padding:10px 7px}}
 .wallet-chip{font-family:var(--pixel);font-size:10px;color:var(--green);cursor:pointer;
   border:2px solid var(--green);background:var(--panel);padding:12px;min-height:44px;
   display:inline-flex;align-items:center;box-shadow:4px 4px 0 #000;white-space:nowrap}
@@ -703,6 +712,7 @@ footer .pixel{color:var(--green);font-size:11px}
   <div class="game-topbar">
     <span class="game-title" id="game-heading" tabindex="-1">FRUIT<span>FLOP</span></span>
     <span class="game-mode-label" id="game-mode-label">FARM MODE</span>
+    <button class="music-chip" id="btn-music" type="button" aria-pressed="true" aria-label="Music on">MUSIC: ON</button>
     <button class="wallet-chip" id="btn-connect-game" type="button">CONNECT WALLET</button>
   </div>
   <div class="game-shell">
@@ -886,6 +896,7 @@ footer .pixel{color:var(--green);font-size:11px}
 
 <script src="lib/farm-policy.js"></script>
 <script src="lib/farm-prompts.js"></script>
+<script src="lib/music.js"></script>
 <script>
 (function(){
 "use strict";
@@ -972,6 +983,36 @@ function beep(freq,dur,type,vol){if(!soundOn)return;
     o.connect(g);g.connect(audio.destination);o.start();o.stop(audio.currentTime+dur);
   }catch(e){}}
 function boomSound(){beep(90,0.35,'sawtooth',0.12);beep(55,0.45,'triangle',0.14);}
+
+/* ---------- music ----------
+   Background loop from lib/music.js, played only while a round is running
+   on the Play tab. It shares the sound effects' AudioContext. The MUSIC
+   toggle (localStorage fruitflop.music.v1, default on) controls music only.
+   The existing "Sound: on/off" switch silences everything, music included. */
+var music=null,musicBtn=document.getElementById('btn-music');
+function getAudioContext(){
+  try{if(!audio)audio=new (window.AudioContext||window.webkitAudioContext)();return audio;}
+  catch(e){return null;}}
+function renderMusicBtn(){
+  if(!musicBtn||!music)return;
+  var on=music.isEnabled();
+  musicBtn.textContent='MUSIC: '+(on?'ON':'OFF');
+  musicBtn.setAttribute('aria-pressed',on?'true':'false');
+  musicBtn.setAttribute('aria-label',on?'Music on':'Music off');}
+if(window.FruitFlopMusic&&musicBtn){
+  try{
+    var musicStore=null;try{musicStore=window.localStorage;}catch(e){}
+    music=window.FruitFlopMusic.createPlayer({getContext:getAudioContext,storage:musicStore,
+      isSoundOn:function(){return soundOn;}});
+    music.onChange(renderMusicBtn);
+    renderMusicBtn();
+    musicBtn.addEventListener('click',function(){music.toggle();});
+    document.addEventListener('visibilitychange',function(){music.refresh();});
+    window.addEventListener('pagehide',function(){music.stop();});
+  }catch(e){music=null;}}
+function musicPlay(){if(music){try{music.play();}catch(e){}}}
+function musicStop(){if(music){try{music.stop();}catch(e){}}}
+function musicRefresh(){if(music){try{music.refresh();}catch(e){}}}
 
 /* ---------- state ---------- */
 /* A Farm batch needs at least this many slices before its ONE farm
@@ -1076,6 +1117,7 @@ function minimizeGameForBatch(){
   S.playing=false;S.entities=[];S.blade=[];overlay.hidden=true;
   gameView.classList.remove('playing');
   gameView.classList.add('batch-done');
+  musicStop();
   renderSliceProgress();
   requestAnimationFrame(resize);
   var anchor=document.getElementById('status-msg');
@@ -1129,6 +1171,7 @@ function startGame(mode){
      after fonts settle) so fruits launch across the whole stage. */
   requestAnimationFrame(resize);
   setTimeout(resize,350);
+  musicPlay();
   say(mode==='farm'
     ?(S.farmSlices>=FARM_SLICE_TARGET
       ?('Batch ready at '+S.farmSlices+' slices — tap TRIGGER FARM TX for its '+
@@ -1159,6 +1202,7 @@ function endGame(reason){
         :'Keep slicing to grow the batch to '+FARM_SLICE_TARGET+'+, then trigger its one farm transaction.')
       :'Ready to try farm mode?'));
   overlay.hidden=false;hud();renderSliceProgress();
+  musicStop();
   say(reason==='flop'?'Out of FLOP for more sessions. Practice is free meanwhile.':'Round over. Score '+S.score+'.');
 }
 document.getElementById('btn-farm').addEventListener('click',function(){startGame(S.mode);});
@@ -1177,7 +1221,8 @@ document.getElementById('btn-refresh').addEventListener('click',function(){
 var soundBtn=document.getElementById('btn-sound');
 soundBtn.addEventListener('click',function(){soundOn=!soundOn;
   soundBtn.textContent='Sound: '+(soundOn?'on':'off');
-  soundBtn.setAttribute('aria-pressed',soundOn);});
+  soundBtn.setAttribute('aria-pressed',soundOn);
+  musicRefresh();});
 
 /* ---------- entities ---------- */
 function spawn(){
@@ -5862,6 +5907,7 @@ function setCurrentTab(which){
 }
 function leavePlaySurface(){
   S.playing=false;S.entities=[];S.blade=[];overlay.hidden=false;
+  musicStop();
   gameView.classList.remove('playing');
   /* A finished claim panel does not follow you to another tab. A claim
      still in progress, or one that is still pending, stays put. */
@@ -5889,6 +5935,7 @@ function showHistory(){
 }
 function showGame(mode){
   S.playing=false;S.entities=[];S.blade=[];
+  musicStop();
   gameView.classList.remove('playing');
   landingView.hidden=true;
   if(historyView)historyView.hidden=true;
