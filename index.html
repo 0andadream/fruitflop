@@ -546,7 +546,7 @@ footer .pixel{color:var(--green);font-size:11px}
         <p>Each fruit you slice in farm mode adds 1 to the batch counter — no FLOP is
           spent while you slice. Slice freely past 100, even to 500: the whole batch
           is still just one farm transaction. When you trigger it, a fresh ready miner
-          is picked, that miner's minimum escrow (currently
+          is picked, your free balance (up to 9.99 FLOP, and never below that miner's minimum, currently
           <span data-escrow-amount>3.5</span> FLOP) is escrowed, and the session settles
           cooperatively on-chain. That transaction has to settle before the next batch
           can start, and the counter resets to 0 only once it settles or fails. Your
@@ -646,8 +646,8 @@ footer .pixel{color:var(--green);font-size:11px}
       <p>Slicing in farm mode is free — no FLOP moves while you slice. Your slices build
         one batch: at 100 or more the TRIGGER FARM TX button unlocks, and however far
         past 100 you slice (200, 500…) the batch is still just one farm transaction,
-        escrowing the picked miner's minimum — currently <span data-escrow-amount>3.5</span> test
-        FLOP — plus network fees. That transaction has to settle before the next batch
+        escrowing your free balance up to 9.99 test FLOP (never below the picked miner's
+        minimum, currently <span data-escrow-amount>3.5</span> test FLOP) plus network fees. That transaction has to settle before the next batch
         can start; the counter resets to 0 only after it settles or fails, then you
         slice another batch until your faucet balance finishes. The faucet refills once
         every 24 hours. Practice mode is unlimited and free, and practice slices don't
@@ -749,7 +749,7 @@ footer .pixel{color:var(--green);font-size:11px}
       <div class="overlay" id="overlay">
         <h3 id="overlay-title">READY?</h3>
         <p id="overlay-text">Connect your wallet, claim the faucet from this phone, then hit FARM.
-          Slice a batch of 100 or more fruits, then trigger its one farm transaction escrowing the miner's minimum, currently <span data-escrow-amount>3.5</span> FLOP — slicing itself spends nothing. Bombs cost a life — so does
+          Slice a batch of 100 or more fruits, then trigger its one farm transaction escrowing your free balance up to 9.99 FLOP (the miner's minimum is currently <span data-escrow-amount>3.5</span> FLOP) — slicing itself spends nothing. Bombs cost a life — so does
           letting fruit drop.</p>
         <div class="row">
           <button class="btn" id="btn-start-farm" type="button">FARM<small id="start-farm-sub">100+ slice batch = 1 farm tx · 3.5 FLOP</small></button>
@@ -897,6 +897,7 @@ footer .pixel{color:var(--green);font-size:11px}
 <script src="lib/farm-policy.js"></script>
 <script src="lib/farm-prompts.js"></script>
 <script src="lib/farm-spend.js"></script>
+<script src="lib/farm-pick.js"></script>
 <script src="lib/farm-watchdog.js"></script>
 <script src="lib/music.js"></script>
 <script>
@@ -2284,9 +2285,10 @@ if (lastKnown && !wallet.connected)
 /* ---------- real claim + farm ----------
    Claim: the faucet grant is signed by the connected wallet and POSTed from
    this phone, so the faucet sees this phone's IP (one grant per IP / 24h).
-   Farm: a batch of 100+ slices triggers ONE session escrowing that pick's
-   min_escrow_flop (currently 3.5 FLOP — 1 FLOP channels go PendingAck and
-   never settle). Sessions run one at a
+   Farm: a batch of 100+ slices triggers ONE session escrowing the free
+   balance (up to 9.99 FLOP, minus a small fee buffer) on the picked miner;
+   never below that pick's min_escrow_flop (1 FLOP channels went PendingAck
+   and never settled when the minimum was 3.5). Sessions run one at a
    time: fresh ready-miner pick, force-open against that miner's public
    endpoint, one verified turn, cooperative settle. Official Flop SDK
    0.16.0 + Polkadot.js, pinned, loaded as classic scripts on demand.
@@ -3500,10 +3502,11 @@ els.claim.addEventListener('click',function(){
   claimFaucet();
 });
 /* Check the faucet is bound to Flop testnet before signing, the same
-   check the CLI and SDK do. /chain may advertise asyncClaims, but that
-   lane is not what CLI 0.11.1 sends: POST with async:true hangs on the
-   live faucet and never returns the 503 the claim loop retries. Claims
-   stay synchronous. */
+   check the CLI and SDK do. When /chain advertises asyncClaims the claim
+   uses the async receipt lane, like CLI 0.11.2 and later: the 202 answer
+   carries a receipt that the pending-claim poll below follows. An earlier
+   faucet build hung on async:true (seen with CLI 0.11.1), so two lost
+   async answers in a row fall back to the synchronous body. */
 async function faucetChain(){
   var r=await fetchJson(FAUCET_URL+'/chain',{method:'GET',credentials:'omit',
     headers:{'Accept':'application/json'}},10000);
@@ -3511,7 +3514,7 @@ async function faucetChain(){
   if(!r.ok||!d||d.network!=='testnet'||
      String(d.genesisHash||'').toLowerCase()!==FLOP_GENESIS)
     throw new Error('Faucet chain check failed — nothing was submitted. Try again.');
-  return {asyncClaims:false};
+  return {asyncClaims:d.asyncClaims===true};
 }
 function claimBytesToHex(bytes){
   var s='0x';
@@ -3522,16 +3525,19 @@ function claimBytesToHex(bytes){
 function normalizeClaimPost(httpStatus,data,retryAfterHeader){
   return FruitFlopPolicy.classifyClaimHttp(httpStatus,data,retryAfterHeader);
 }
-/* The CLI 0.11.1 body: address, nonce, signature. No async flag.
-   A timeout is an unknown outcome for this same nonce, not a new claim. */
-async function postAgentClaim(address,nonce,signatureHex){
+/* The CLI body: address, nonce, signature, plus async:true on the async
+   lane. A timeout is an unknown outcome for this same nonce, not a new
+   claim. */
+async function postAgentClaim(address,nonce,signatureHex,useAsync){
   var ctrl=('AbortController' in window)?new AbortController():null;
   var timer=ctrl?setTimeout(function(){ctrl.abort();},30000):null;
   try{
     var res=await fetch(FAUCET_URL+'/v1/testnet/agent-claims',{
       method:'POST',credentials:'omit',redirect:'error',
       headers:{'Content-Type':'application/json','Accept':'application/json'},
-      body:JSON.stringify({address:address,nonce:nonce,signature:signatureHex}),
+      body:JSON.stringify(useAsync
+        ?{address:address,nonce:nonce,signature:signatureHex,async:true}
+        :{address:address,nonce:nonce,signature:signatureHex}),
       signal:ctrl?ctrl.signal:undefined});
     var text=await res.text();var data=null;
     try{data=JSON.parse(text);}catch(e){}
@@ -3666,7 +3672,11 @@ async function claimFaucet(){
         if(lk)baselineFree=String(lk.free);
       }
     }
-    await faucetChain();
+    var chainInfo=await faucetChain();
+    /* Async lane: one POST returns a 202 receipt, then the status poll
+       waits for the grant. Two lost async answers in a row fall back to the
+       synchronous body for the same nonce. */
+    var useAsyncClaim=!!(chainInfo&&chainInfo.asyncClaims),asyncUnknown=0;
     var nonce=resume?existing.nonce:Date.now().toString();
     tracker=setClaimTracker({address:address,nonce:nonce,status:'pending',
       phase:resume?((existing.phase==='busy'||existing.phase==='rate_limited')
@@ -3700,8 +3710,12 @@ async function claimFaucet(){
       startClaimChecking(attempt,unknownAttempt,nonce,retryReason);
       var result;
       try{
-        result=await postAgentClaim(address,nonce,signedHex);
+        result=await postAgentClaim(address,nonce,signedHex,useAsyncClaim);
       }finally{stopClaimTick();}
+      if(useAsyncClaim){
+        asyncUnknown=result.outcome==='unknown'?asyncUnknown+1:0;
+        if(asyncUnknown>=2)useAsyncClaim=false;
+      }
       retryReason='';
       /* Same decisions as claim-loop.sh: grant stops, 503 waits >=30s
          plus jitter, 429 waits retry_after+15s, ip_cooldown /
@@ -5412,14 +5426,12 @@ function parseMinEscrowFlop(value){
   if(raw<=0n)return null;
   return {raw:raw,text:WalletCrypto.formatFlop(raw)};
 }
-/* Miner m7 has failed four sessions (twice PendingAck, twice acked then
-   silent, most recently the ~11:45 WAT batch on 2026-12-09), while m2 and
-   m17 have settled. The directory offers one ready miner per pick, so when
-   it offers m7 we re-pick for another ready miner and keep m7 only as a
-   last resort if no other ready miner is offered. */
-var DEPRIORITISED_MINERS={
-  '5FhWcieMmxQTPShrMwvirtjgDzYL8KSYg9bfimcgZG17RPkp':true /* m7 */
-};
+/* No hard-coded bad miners. On 2026-12-09 m7 was deprioritised by hand and
+   by 2026-12-11 it was the only one settling for this wallet, so the pick
+   now ranks miners from the Session History kept in this browser (lib/
+   farm-pick.js): miners that keep failing for this wallet drop below the
+   rest, best settle rate first. */
+var DEPRIORITISED_MINERS={};
 function minerInCooldown(miner){
   return !!(failedMiners[miner]&&
     Date.now()-failedMiners[miner]<45*60*1000);
@@ -5436,10 +5448,30 @@ function minerCooldownError(){
   var cooldown=new Error('Pick returned a miner that just failed (45-min cooldown). Slice again shortly for a fresh pick. Nothing was escrowed.');
   cooldown.noEscrow=true;return cooldown;
 }
+/* Rank the directory's ready miners for FARM_MODEL by this wallet's own
+   settle record (lib/farm-pick.js). Null when the list is unavailable or
+   nothing qualifies, and the caller falls back to the directory pick. */
+async function rankedMinerPick(){
+  var P=window.FruitFlopPick;
+  if(!P)return null;
+  var r=await fetchJson(MINERS_URL,null,8000);
+  var rows=r&&r.ok&&r.data&&Array.isArray(r.data.data)?r.data.data:null;
+  if(!rows)return null;
+  var ranked=P.rankMiners(rows,{model:FARM_MODEL,now:Date.now(),
+    stats:P.statsFromHistory(historyEntries,Date.now()),
+    failedAt:failedMiners,notStartedAt:notStartedMiners,
+    maxEscrowRaw:P.MAX_ESCROW_RAW});
+  if(!ranked.length)return null;
+  var best=ranked[0];
+  return {miner:best.row.miner,endpoint:best.row.endpoint,model:best.row.model,
+    min_escrow_flop:best.row.minEscrowFlop};
+}
 async function pickMinerOnce(){
+  var ranked=null;
+  try{ranked=await rankedMinerPick();}catch(e){ranked=null;}
   /* flop= is only the directory's budget hint, set from the last known
      minimum; the escrow itself is min_escrow_flop from this response. */
-  var r=await fetchJson(PICK_URL+'?model='+encodeURIComponent(FARM_MODEL)+
+  var r=ranked?{ok:true,status:200,data:ranked}:await fetchJson(PICK_URL+'?model='+encodeURIComponent(FARM_MODEL)+
     '&flop='+encodeURIComponent(escrowAmountText()),null,20000);
   if(!r.ok||!r.data){
     var unreachable=new Error('Miner directory unreachable (HTTP '+r.status+'). Nothing was escrowed.');
@@ -5761,6 +5793,19 @@ async function runOneSession(){
           sleep(4000).then(function(){return null;})]);
       }catch(e){baselineVouchers=null;}
     }
+    /* Escrow for this session (lib/farm-pick.js): the free balance, split
+       over the sessions still queued, minus a fee buffer, capped at 9.99
+       FLOP and never below this miner's minimum. The official CLI settles
+       any escrow the same way (one turn, whole escrow paid on a
+       cooperative close), so only the amount at risk changes. */
+    try{
+      var chosenEscrow=window.FruitFlopPick&&wallet.free!==null?
+        window.FruitFlopPick.chooseEscrow({minRaw:pick.escrowRaw,
+          freeRaw:wallet.free,sessions:farmQueue+1}):null;
+      if(chosenEscrow&&chosenEscrow>pick.escrowRaw){
+        pick.escrowRaw=chosenEscrow;
+        pick.escrowText=WalletCrypto.formatFlop(chosenEscrow);}
+    }catch(e){/* keep the miner's minimum */}
     farmStatus('<b>SESSION RUNNING</b> · miner '+escapeHtml(shortAddress(pick.miner))+
       ' · '+escapeHtml(pick.model)+' · '+escapeHtml(pick.escrowText)+
       ' FLOP escrow · settling cooperatively. Once the channel is open '+
@@ -5775,6 +5820,17 @@ async function runOneSession(){
         farmMessages=window.FruitFlopSpend.buildMessages(farmPrompt,farmPlan,
           farmPromptMemory&&farmPromptMemory.last);
     }catch(e){farmPlan=null;farmMessages=null;}
+    /* Say which input goes out: the 11:21 WAT session on 2026-12-11 settled
+       with a plain short turn (2,875 G_n), so a silently failed plan is now
+       visible in the status line. */
+    try{
+      farmStatus('<b>SESSION RUNNING</b> · miner '+escapeHtml(shortAddress(pick.miner))+
+        ' · '+escapeHtml(pick.model)+' · '+escapeHtml(pick.escrowText)+
+        ' FLOP escrow · input: '+(farmMessages
+          ?'notes + question, about '+(Math.round(Number(farmPlan.worstGn)/100)/10)+'k G_n worst case'
+          :'short question only (spend plan unavailable)')+
+        ' · settling cooperatively. Once the channel is open you can leave and come back to check its saved status.');
+    }catch(e){}
     /* Signed miner calls go through the relay (miner endpoints send no CORS
        headers); the endpoint stays the miner's own so SDK signatures over
        the session pathname still verify at the miner. Native fetch is

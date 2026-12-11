@@ -185,3 +185,55 @@ test('expected spend: with the price implied by the 0.9 FLOP single short turn, 
   assert.ok(p.predictedFlop >= 3.0 && p.predictedFlop <= 3.08, String(p.predictedFlop));
   assert.ok(p.notesChars > 1000 && p.notesChars < 2500, String(p.notesChars));
 });
+
+const FLOP = 1_000_000_000_000_000_000n;
+const escrowOf = (flop) => BigInt(Math.round(flop * 1e6)) * 10n ** 12n;
+
+test('the G_n target and ceiling scale with the escrow, at the same G_n per FLOP as the 3.5 FLOP reference', () => {
+  assert.equal(S.targetGnFor(ESCROW), S.TARGET_GN);
+  assert.equal(S.ceilingGnFor(ESCROW), S.MAX_WORST_GN);
+  assert.equal(S.targetGnFor(0n), 0n);
+  const t999 = S.targetGnFor(escrowOf(9.99));
+  assert.ok(t999 >= 39000n && t999 <= 40000n, String(t999));
+  const t08 = S.targetGnFor(escrowOf(0.8));
+  assert.ok(t08 >= 3000n && t08 <= 3300n, String(t08));
+  assert.equal(S.targetGnFor(escrowOf(500)), S.TARGET_GN_CAP);
+  assert.equal(S.ceilingGnFor(escrowOf(500)), S.MAX_WORST_GN_CAP);
+});
+
+test('a 9.99 FLOP escrow gets a plan of about 39k G_n made of a long input and the short answer cap', () => {
+  const e = escrowOf(9.99);
+  for (const q of P.MAIN_PROMPTS) {
+    const p = S.planTurn({ escrowRaw: e, pricePerGn: 20_000_000_000n, basePerTurn: 1n, questionChars: q.length, maxTokens: 150 });
+    assert.ok(p.padded && !p.capped, `capped: ${p.reason}`);
+    assert.equal(p.maxTokens, 150);
+    assert.ok(p.worstGn >= 36000n && p.worstGn <= S.ceilingGnFor(e), String(p.worstGn));
+    assert.ok(p.promptTokensEst >= 1900 && p.promptTokensEst <= S.MAX_PROMPT_TOKENS, String(p.promptTokensEst));
+    // the notes that get built are as long as the plan says, and within the notes pool
+    const msgs = S.buildMessages(q, p, 3);
+    const realTokens = S.estimateTokens(msgs[0].content.length + msgs[1].content.length) + S.TEMPLATE_OVERHEAD_TOKENS;
+    assert.ok(S.gnFor(realTokens, p.maxTokens) <= S.ceilingGnFor(e) + 600n, 'built notes stay near the ceiling');
+  }
+});
+
+test('the notes pool is long enough for a 9.99 FLOP plan', () => {
+  const need = S.ceilingGnFor(escrowOf(9.99));
+  assert.ok(S.gnFor(S.estimateTokens(S.NOTES.length) + 60, 150) > need, 'pool covers the biggest plan');
+});
+
+test('a small escrow gets a small plan: a 0.9 FLOP session sends no notes and keeps an answer cap near 150', () => {
+  const p = S.planTurn({ escrowRaw: escrowOf(0.9), pricePerGn: 20_000_000_000n, basePerTurn: 1n, questionChars: 80, maxTokens: 150 });
+  assert.ok(p.worstGn <= S.ceilingGnFor(escrowOf(0.9)));
+  assert.ok(p.maxTokens >= 100 && p.maxTokens <= 150, String(p.maxTokens));
+});
+
+test('whatever the escrow, the planned worst case never passes its ceiling', () => {
+  for (const f of [0.8, 0.9, 1.5, 3.5, 5, 9.99, 20]) {
+    const e = escrowOf(f);
+    for (const price of [0.00005, 0.0003, 0.001]) {
+      const p = S.planTurn({ escrowRaw: e, pricePerGn: priceOf(price), basePerTurn: BASE, questionChars: 80 });
+      if (p.worstGn > 0n) assert.ok(p.worstGn <= S.ceilingGnFor(e), `${f} FLOP at ${price}: ${p.worstGn}`);
+      assert.ok(p.predictedRaw <= e || p.worstGn === 0n, `${f} FLOP at ${price}`);
+    }
+  }
+});

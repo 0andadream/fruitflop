@@ -77,7 +77,7 @@ async function newPage(state) {
   await page.waitForTimeout(800);
   // Fake connected wallet (public-looking test address, no key) + stub chain reads.
   await page.evaluate(() => __ff.run(`
-    wallet.connected = true; wallet.address = '5TestOnlyNotARealAddressxxxxxxxxxxxxxxxxxxxxxx'; wallet.free = 10349400000000000000n; wallet.vouchers = 25.35;
+    wallet.connected = true; wallet.address = '5TestOnlyNotARealAddressxxxxxxxxxxxxxxxxxxxxxx'; wallet.free = (window.__FREE || 3750000000000000000n); wallet.vouchers = 25.35;
     refreshBalance = async () => {}; refreshVouchers = async () => {};
     checkPendingChannels = async () => {}; checkSavedFarm = async () => {};
     reconcileHistory = () => Promise.resolve(); pendingChannelsFor = () => [];
@@ -96,7 +96,8 @@ async function trigger(page) {
 }
 
 
-const ESCROW = 3500000000000000000n;
+// wallet stub has 3.75 FLOP free: the session escrows the balance minus the 0.05 FLOP buffer, 3.7 FLOP
+const ESCROW = 3700000000000000000n;
 // Page-side stubs. PRICE_RAW is the chain price per G_n in raw units (1 FLOP = 1e18).
 const stubFor = (priceExpr, gnFactor) => `
   window.__fs = []; { const o = farmStatus; farmStatus = function (h) { window.__fs.push(String(h)); return o.apply(this, arguments); }; }
@@ -142,13 +143,13 @@ const PRICE_03 = '300000000000000'; // 0.0003 FLOP per G_n: what a 0.9 FLOP sing
   ok('the user message is exactly a farm prompt, each used once across the round', new Set(users).size === lib.main.length && users.every(u => lib.main.includes(u)), String(new Set(users).size));
   ok('prompt 13 (550 / 2) is sent word for word', users.includes("Is it not weird that if you divide 550 by 2 it doesn't give 225?"));
   ok('answer cap stays 150 (inside the 60 s turn limit)', cs.every(c => c.maxTokens === 150), JSON.stringify(cs.map(c => c.maxTokens)));
-  ok('escrow unchanged (3.5 FLOP)', cs.every(c => c.maxFlop === String(ESCROW)));
+  ok('escrow is the free balance minus the buffer (3.7 FLOP)', cs.every(c => c.maxFlop === String(ESCROW)));
   const predicted = await page.evaluate((chars) => chars.map(n => {
     const S = window.FruitFlopSpend;
     const gn = S.gnFor(S.estimateTokens(n) + S.TEMPLATE_OVERHEAD_TOKENS, 150);
     return Number(S.tariffRaw(1000000000000n, 300000000000000n, gn)) / 1e18;
   }), cs.map(charsOf));
-  ok('worst-case tariff of every session is under the escrow', predicted.every(f => f < 3.5), JSON.stringify(predicted.map(f => +f.toFixed(3))));
+  ok('worst-case tariff of every session is under the escrow', predicted.every(f => f < 3.7), JSON.stringify(predicted.map(f => +f.toFixed(3))));
   ok('and close to it (>= 3.0 FLOP at the implied price)', predicted.every(f => f >= 3.0), JSON.stringify(predicted.map(f => +f.toFixed(3))));
   ok('notes carry no wallet address or tx-looking hash', cs.every(c => !/\b(5[A-Za-z0-9]{46,}|0x[0-9a-fA-F]{40,})\b/.test(c.messages[0].content)));
   const c1 = await calib(page);
@@ -225,8 +226,8 @@ const PRICE_03 = '300000000000000'; // 0.0003 FLOP per G_n: what a 0.9 FLOP sing
   const cs = await calls(page);
   ok('pinned price: sessions settle with padded messages and cap 150', cs.length === 4 && cs.every(c => Array.isArray(c.messages) && c.maxTokens === 150), String(cs.length));
   const gn = await page.evaluate((chars) => chars.map(n => String(window.FruitFlopSpend.gnFor(window.FruitFlopSpend.estimateTokens(n) + window.FruitFlopSpend.TEMPLATE_OVERHEAD_TOKENS, 150))), cs.map(charsOf));
-  ok('pinned price: worst-case G_n is about 12k-14k', gn.every(g => Number(g) >= 12000 && Number(g) <= 14000), JSON.stringify(gn));
-  ok('pinned price: worst-case G_n is under the 14,500 ceiling', gn.every(g => Number(g) <= 14500), JSON.stringify(gn));
+  ok('pinned price: worst-case G_n is about 13k-15k (13.8k per 3.5 FLOP, scaled to the 3.7 FLOP escrow)', gn.every(g => Number(g) >= 13000 && Number(g) <= 15000), JSON.stringify(gn));
+  ok('pinned price: worst-case G_n is under the scaled ceiling (14,500 per 3.5 FLOP, so about 15,328 at 3.7)', gn.every(g => Number(g) <= 15328), JSON.stringify(gn));
   await ctx.close();
 }
 
