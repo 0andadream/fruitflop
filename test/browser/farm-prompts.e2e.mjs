@@ -68,7 +68,7 @@ async function newPage(state) {
   await page.waitForTimeout(800);
   // Fake connected wallet (public-looking test address, no key) + stub chain reads.
   await page.evaluate(() => __ff.run(`
-    wallet.connected = true; wallet.address = '5TestOnlyNotARealAddressxxxxxxxxxxxxxxxxxxxxxx'; wallet.free = 10349400000000000000n; wallet.vouchers = 25.35;
+    wallet.connected = true; wallet.address = '5TestOnlyNotARealAddressxxxxxxxxxxxxxxxxxxxxxx'; wallet.free = (window.__FREE || 3750000000000000000n); wallet.vouchers = 25.35;
     refreshBalance = async () => {}; refreshVouchers = async () => {};
     checkPendingChannels = async () => {}; checkSavedFarm = async () => {};
     reconcileHistory = () => Promise.resolve(); pendingChannelsFor = () => [];
@@ -107,7 +107,7 @@ const STUB = `
     if (i === 5) { // reload mid-round: used set must survive
       await page.reload(); await page.waitForTimeout(800);
       await page.evaluate(() => __ff.run(`
-        wallet.connected = true; wallet.address = '5TestOnlyNotARealAddressxxxxxxxxxxxxxxxxxxxxxx'; wallet.free = 10349400000000000000n; wallet.vouchers = 25.35;
+        wallet.connected = true; wallet.address = '5TestOnlyNotARealAddressxxxxxxxxxxxxxxxxxxxxxx'; wallet.free = (window.__FREE || 3750000000000000000n); wallet.vouchers = 25.35;
         refreshBalance = async () => {}; refreshVouchers = async () => {};
         checkPendingChannels = async () => {}; checkSavedFarm = async () => {};
         reconcileHistory = () => Promise.resolve(); pendingChannelsFor = () => [];
@@ -127,7 +127,7 @@ const STUB = `
   const stored = await page.evaluate(() => ({ v2: localStorage.getItem('fruitflop.farmPrompts.v2'), v1: localStorage.getItem('fruitflop.farmPrompts.v1') }));
   ok('used set persisted under fruitflop.farmPrompts.v2 with n = pool size', stored.v2 && JSON.parse(stored.v2).n === N, JSON.stringify(stored));
   ok('one-turn prompt string, no fake message history', prompts.every(c => typeof c.prompt === 'string' && c.messages === undefined));
-  ok('escrow unchanged (3.5 FLOP)', prompts.every(c => c.maxFlop === '3500000000000000000'), prompts[0].maxFlop);
+  ok('escrow is the free balance minus the buffer (3.7 FLOP)', prompts.every(c => c.maxFlop === '3700000000000000000'), prompts[0].maxFlop);
   ok('pool includes the 550 / 2 prompt', lib.main.includes("Is it not weird that if you divide 550 by 2 it doesn't give 225?"));
   ok('long reply is not dumped into the page', !(await page.evaluate(() => /x{100}/.test(document.body.innerText))));
   await ctx.close();
