@@ -2247,10 +2247,13 @@ if (lastKnown && !wallet.connected)
    extrinsics go out. */
 var FLOP_ONE = 1000000000000000000n;
 var FARM_MODEL = 'qwen/qwen3-8b';
-/* Farm prompts live in lib/farm-prompts.js: each session sends one longer
-   prompt picked at random, none repeated until the whole pool is used (the
-   used set is kept in localStorage). runDirectSession is one turn only. */
-var FARM_PROMPTS_KEY = 'fruitflop.farmPrompts.v1';
+/* Farm prompts live in lib/farm-prompts.js: each session sends one short
+   real prompt picked at random, none repeated until the whole pool is used
+   (the used set is kept in localStorage). Answers stay brief so the turn
+   finishes inside the SDK's 60 second per-turn deadline. runDirectSession is
+   one turn only. Key bumped to v2 when the pool changed to short prompts, so
+   a v1 used set does not carry over. */
+var FARM_PROMPTS_KEY = 'fruitflop.farmPrompts.v2';
 var farmPromptMemory = null;
 function nextFarmPrompt(){
   var P=window.FruitFlopPrompts,state=farmPromptMemory;

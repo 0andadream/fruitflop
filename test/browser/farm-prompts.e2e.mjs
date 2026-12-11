@@ -1,5 +1,5 @@
-// Mocked browser test: farm sessions send a longer random prompt, none repeated until the
-// pool is used (kept across reloads), with maxTokens above 32. SDK is stubbed: no wallet, keys,
+// Mocked browser test: farm sessions send a short random prompt, none repeated until the
+// pool is used (kept across reloads), with the short maxTokens cap (150). SDK is stubbed: no wallet, keys,
 // FLOP, faucet or testnet transaction. Needs Chrome and playwright-core:
 //   npm i --no-save playwright-core && CHROME=/usr/bin/google-chrome node test/browser/farm-prompts.e2e.mjs
 import { chromium } from 'playwright-core';
@@ -39,7 +39,7 @@ async function newPage(state) {
   const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
   const page = await ctx.newPage();
   page.on('pageerror', e => results.push(['FAIL', 'pageerror', e.message]));
-  await ctx.addInitScript(h => { if (!localStorage.getItem('__seeded')) { localStorage.setItem('fruitflop.sessionHistory.v1', JSON.stringify(h)); localStorage.setItem('__seeded', '1'); } }, OLD_HISTORY);
+  await ctx.addInitScript(h => { if (!localStorage.getItem('__seeded')) { localStorage.setItem('fruitflop.sessionHistory.v1', JSON.stringify(h)); localStorage.setItem('fruitflop.farmPrompts.v1', JSON.stringify({ n: 13, used: [0,1,2,3,4,5,6,7,8,9,10,11,12], last: 12 })); localStorage.setItem('__seeded', '1'); } }, OLD_HISTORY);
   await ctx.route('**/*', async route => {
     const url = new URL(route.request().url());
     if (url.hostname === 'localhost' || url.hostname === '127.0.0.1') return route.continue();
@@ -63,6 +63,8 @@ async function newPage(state) {
     return route.abort();
   });
   await page.goto(BASE + '#/play/farm');
+  const stale = await page.evaluate(() => localStorage.getItem('fruitflop.farmPrompts.v2'));
+  ok('stale v1 used set is ignored (v2 starts empty on load)', stale === null, String(stale));
   await page.waitForTimeout(800);
   // Fake connected wallet (public-looking test address, no key) + stub chain reads.
   await page.evaluate(() => __ff.run(`
@@ -121,7 +123,9 @@ const STUB = `
   const first = prompts.slice(0, N).map(c => c.prompt);
   ok('first round: every pool prompt used exactly once (13/13, none repeated, across a reload)', new Set(first).size === N && first.every(p => lib.main.includes(p)), new Set(first).size + '/' + N);
   ok('after the pool is used, the next prompt is from the pool and not the one just used', lib.main.includes(prompts[N].prompt) && prompts[N].prompt !== prompts[N - 1].prompt);
-  ok('maxTokens is above 32 (512)', prompts.every(c => c.maxTokens === lib.cap && c.maxTokens === 512 && c.maxTokens > 32), String(lib.cap));
+  ok('maxTokens is the short cap (150)', prompts.every(c => c.maxTokens === lib.cap && c.maxTokens === 150), String(lib.cap));
+  const stored = await page.evaluate(() => ({ v2: localStorage.getItem('fruitflop.farmPrompts.v2'), v1: localStorage.getItem('fruitflop.farmPrompts.v1') }));
+  ok('used set persisted under fruitflop.farmPrompts.v2 with n = pool size', stored.v2 && JSON.parse(stored.v2).n === N, JSON.stringify(stored));
   ok('one-turn prompt string, no fake message history', prompts.every(c => typeof c.prompt === 'string' && c.messages === undefined));
   ok('escrow unchanged (3.5 FLOP)', prompts.every(c => c.maxFlop === '3500000000000000000'), prompts[0].maxFlop);
   ok('pool includes the 550 / 2 prompt', lib.main.includes("Is it not weird that if you divide 550 by 2 it doesn't give 225?"));

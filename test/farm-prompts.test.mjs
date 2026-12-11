@@ -45,8 +45,19 @@ test('rng edge values stay in range', () => {
   }
 });
 
-test('follow-up avoids an immediate repeat and the cap is above 32', () => {
+test('follow-up avoids an immediate repeat and the cap stays short (150)', () => {
   for (let last = 0; last < P.FOLLOWUP_PROMPTS.length; last++)
     for (const r of [0, 0.5, 0.999]) assert.notEqual(P.pickFollowup(last, () => r).index, last);
-  assert.ok(P.FARM_MAX_TOKENS > 32);
+  assert.equal(P.FARM_MAX_TOKENS, 150);
+  assert.ok(P.FARM_MAX_TOKENS > 32 && P.FARM_MAX_TOKENS < 512);
+});
+
+test('every prompt but the 550 / 2 one asks for a short answer', () => {
+  const matt = "Is it not weird that if you divide 550 by 2 it doesn't give 225?";
+  assert.equal(P.MAIN_PROMPTS[N - 1], matt);
+  for (const prompt of P.MAIN_PROMPTS) {
+    if (prompt === matt) continue;
+    assert.match(prompt, /\b(2-3 sentences|under 80 words)\b/, prompt);
+    assert.ok(prompt.length <= 120, `prompt too long: ${prompt}`);
+  }
 });
